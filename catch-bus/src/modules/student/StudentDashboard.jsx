@@ -7,11 +7,14 @@ import {
   Home,
   LogOut,
   Map as MapIcon,
+  MessageSquare,
   ShieldAlert,
   User,
 } from 'lucide-react';
-import { Button, Card, Skeleton } from '../../components/shared';
+import { BusChatBox, Button, Card, Skeleton, StatusIndicator } from '../../components/shared';
 import { useAuth } from '../../hooks/useAuth';
+import { cancelMyStopRequest } from '../../services/stopRequestService';
+import { STOP_REQUEST_STATUS } from '../../utils/constants';
 import { useStudentBus } from './hooks/useStudentBus';
 import { useLiveBus } from './hooks/useLiveBus';
 import { useNotifications } from './hooks/useNotifications';
@@ -27,7 +30,8 @@ import StudentProfile from './components/StudentProfile';
 const NAV_TABS = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'track', label: 'Track Bus', icon: MapIcon },
-  { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'chat', label: 'Bus Chat', icon: MessageSquare },
+  { id: 'notifications', label: 'Alerts', icon: Bell },
   { id: 'profile', label: 'Profile', icon: User },
 ];
 
@@ -35,6 +39,7 @@ export default function StudentDashboard() {
   const { user, profile, logout } = useAuth();
   const [activeTab, setActiveTab] = useState('home');
   const [isChangingSelection, setIsChangingSelection] = useState(false);
+  const [selectionInitialMethod, setSelectionInitialMethod] = useState('location_first');
 
   const {
     studentRecord,
@@ -46,6 +51,7 @@ export default function StudentDashboard() {
     assignedStopIndex,
     driverName,
     college,
+    stopRequest,
     isApproved,
     needsOnboarding,
     loading,
@@ -163,15 +169,24 @@ export default function StudentDashboard() {
           initialDepartment={studentRecord?.department || ''}
           initialBusId={studentRecord?.busId || ''}
           initialStopId={studentRecord?.stopId || ''}
+          initialMethod={selectionInitialMethod}
           existingStatus={studentRecord?.status}
           buses={buses}
           routes={routes}
+          college={college}
+          stopRequest={stopRequest}
           onComplete={() => {
             setIsChangingSelection(false);
+            setSelectionInitialMethod('location_first');
             setActiveTab('home');
           }}
           onCancel={
-            !needsOnboarding ? () => setIsChangingSelection(false) : undefined
+            !needsOnboarding
+              ? () => {
+                  setIsChangingSelection(false);
+                  setSelectionInitialMethod('location_first');
+                }
+              : undefined
           }
         />
       </div>
@@ -212,6 +227,15 @@ export default function StudentDashboard() {
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => setActiveTab('chat')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-[#2563EB] hover:bg-blue-100"
+              aria-label="Bus Chat"
+            >
+              <MessageSquare className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Chat Driver</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('notifications')}
               className="relative rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
               aria-label="Notifications"
@@ -233,6 +257,33 @@ export default function StudentDashboard() {
           <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-[#DC2626]">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {stopRequest && stopRequest.status !== STOP_REQUEST_STATUS.APPROVED && (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3.5 text-xs ${
+              stopRequest.status === STOP_REQUEST_STATUS.PENDING
+                ? 'border-amber-200 bg-amber-50 text-amber-950'
+                : 'border-red-200 bg-red-50 text-red-950'
+            }`}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              <StatusIndicator status={stopRequest.status} />
+              <span>
+                Custom stop <strong>{stopRequest.stopName}</strong> (Bus {stopRequest.busNumber})
+                {stopRequest.status === STOP_REQUEST_STATUS.PENDING
+                  ? ' is awaiting Admin route approval.'
+                  : ` was declined${stopRequest.rejectionReason ? `: ${stopRequest.rejectionReason}` : '.'}`}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => cancelMyStopRequest(user?.uid).catch(() => {})}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              {stopRequest.status === STOP_REQUEST_STATUS.PENDING ? 'Cancel Request' : 'Dismiss'}
+            </button>
           </div>
         )}
 
@@ -332,6 +383,19 @@ export default function StudentDashboard() {
           </div>
         )}
 
+        {activeTab === 'chat' && (
+          <BusChatBox
+            busId={assignedBus?.id}
+            busNumber={assignedBus?.busNumber}
+            currentUserId={user?.uid}
+            currentUserName={studentRecord?.name || profile?.name || 'Student'}
+            currentUserRole={
+              studentRecord?.passengerType === 'faculty' ? 'faculty' : 'student'
+            }
+            heightClass="h-80 sm:h-96"
+          />
+        )}
+
         {activeTab === 'notifications' && (
           <NotificationCenter
             notifications={notifications}
@@ -354,7 +418,15 @@ export default function StudentDashboard() {
             assignedBus={assignedBus}
             assignedRoute={assignedRoute}
             assignedStop={assignedStop}
-            onChangeSelection={() => setIsChangingSelection(true)}
+            stopRequest={stopRequest}
+            onChangeSelection={() => {
+              setSelectionInitialMethod('location_first');
+              setIsChangingSelection(true);
+            }}
+            onRequestCustomStop={() => {
+              setSelectionInitialMethod('custom_stop');
+              setIsChangingSelection(true);
+            }}
             onClearSelection={handleClearBusSelection}
             onLogout={logout}
           />
@@ -366,7 +438,7 @@ export default function StudentDashboard() {
         aria-label="Student Navigation"
         className="fixed right-0 bottom-0 left-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-xs"
       >
-        <div className="mx-auto grid max-w-xl grid-cols-4">
+        <div className="mx-auto grid max-w-xl grid-cols-5">
           {NAV_TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;

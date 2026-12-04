@@ -2,27 +2,42 @@ import { useMemo, useState } from 'react';
 import {
   BellRing,
   CheckCircle2,
+  Compass,
   Download,
   Edit2,
   IndianRupee,
+  MapPin,
   Search,
   Shield,
   Trash2,
   Users,
+  XCircle,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
   Button,
   Card,
   EmptyState,
+  Map,
   Modal,
   StatusIndicator,
 } from '../../components/shared';
 import { useAuth } from '../../hooks/useAuth';
+import { useRoadRoute } from '../../hooks/useRoadRoute';
 import { publishAnnouncement } from '../../services/notificationService';
+import {
+  approveCustomStopRequest,
+  findNearestRouteInsertIndex,
+  rejectCustomStopRequest,
+} from '../../services/stopRequestService';
 import { deleteStudent, updateStudentAssignment } from '../../services/studentService';
-import { NOTIFICATION_TYPE, ROLES, USER_STATUS } from '../../utils/constants';
-import { formatCurrencyINR } from '../../utils/formatters';
+import {
+  NOTIFICATION_TYPE,
+  ROLES,
+  STOP_REQUEST_STATUS,
+  USER_STATUS,
+} from '../../utils/constants';
+import { computeStopAnnualFee, formatCurrencyINR, formatRelativeTime } from '../../utils/formatters';
 import { exportCommuterLogToExcel } from '../../utils/exportExcel';
 
 export default function StudentManagementSection({
@@ -30,6 +45,9 @@ export default function StudentManagementSection({
   users = [],
   buses,
   routes,
+  stopRequests = [],
+  collegeSettings,
+  feeSettings,
 }) {
   const { user, profile } = useAuth();
   const [search, setSearch] = useState('');
@@ -51,6 +69,15 @@ export default function StudentManagementSection({
     status: USER_STATUS.ACTIVE,
   });
   const [saving, setSaving] = useState(false);
+
+  const [reviewingRequest, setReviewingRequest] = useState(null);
+  const [reviewForm, setReviewForm] = useState({
+    stopName: '',
+    insertIndex: 0,
+    annualFee: 0,
+    rejectionReason: '',
+  });
+  const [reviewBusy, setReviewBusy] = useState(false);
 
   const busMap = useMemo(
     () => Object.fromEntries(buses.map((b) => [b.id, b])),
@@ -278,8 +305,176 @@ export default function StudentManagementSection({
 
   const meetsThreshold = feeSummary.overallPendingPct >= Number(thresholdPct);
 
+  const pendingStopRequests = useMemo(
+    () => stopRequests.filter((r) => r.status === STOP_REQUEST_STATUS.PENDING),
+    [stopRequests]
+  );
+
+  const reviewBus = reviewingRequest ? busMap[reviewingRequest.busId] || null : null;
+  const reviewRoute = reviewBus?.routeId ? routeMap[reviewBus.routeId] || null : null;
+
+  const reviewWaypoints = useMemo(() => {
+    const stops = reviewRoute?.orderedStops || [];
+    const pts = stops.map((s) => ({
+      latitude: Number(s.latitude),
+      longitude: Number(s.longitude),
+    }));
+    if (
+      collegeSettings &&
+      Number.isFinite(Number(collegeSettings.latitude)) &&
+      Number.isFinite(Number(collegeSettings.longitude))
+    ) {
+      pts.push({
+        latitude: Number(collegeSettings.latitude),
+        longitude: Number(collegeSettings.longitude),
+      });
+    }
+    return pts;
+  }, [reviewRoute, collegeSettings]);
+
+  const reviewRoadRoute = useRoadRoute(reviewingRequest ? reviewWaypoints : []);
+
+  const reviewPolylines = useMemo(() => {
+    if (reviewRoadRoute.positions.length < 2) return [];
+    return [
+      {
+        id: 'admin-review-route-line',
+        positions: reviewRoadRoute.positions,
+        color: '#2563EB',
+        dashed: !reviewRoadRoute.isRoadRouted,
+        isRoadRouted: reviewRoadRoute.isRoadRouted,
+      },
+    ];
+  }, [reviewRoadRoute.positions, reviewRoadRoute.isRoadRouted]);
+
+  const openRequestReview = (req) => {
+    const bus = busMap[req.busId] || null;
+    const route = bus?.routeId ? routeMap[bus.routeId] || null : null;
+    const existingStops = route?.orderedStops || [];
+    const autoIndex = findNearestRouteInsertIndex(
+      existingStops,
+      collegeSettings,
+      Number(req.latitude),
+      Number(req.longitude)
+    );
+    const estFee = computeStopAnnualFee(
+      { latitude: req.latitude, longitude: req.longitude },
+      collegeSettings,
+      feeSettings
+    );
+    setReviewingRequest(req);
+    setReviewForm({
+      stopName: req.stopName || '',
+      insertIndex: autoIndex,
+      annualFee: estFee,
+      rejectionReason: '',
+    });
+  };
+
+  const handleApproveRequest = async () => {
+    if (!reviewingRequest) return;
+    if (!reviewRoute) {
+      toast.error('Target bus has no linked route. Assign a route in Bus Management first.');
+      return;
+    }
+    setReviewBusy(true);
+    try {
+      const existingStudent = students.find((s) => s.uid === reviewingRequest.studentId) || null;
+      await approveCustomStopRequest({
+        request: reviewingRequest,
+        route: reviewRoute,
+        studentRecord: existingStudent,
+        collegeSettings,
+        feeSettings,
+        adminUid: user?.uid,
+        insertIndex: Number(reviewForm.insertIndex),
+        customStopName: reviewForm.stopName,
+        customFee: reviewForm.annualFee,
+      });
+      toast.success(
+        `Approved "${reviewForm.stopName}"! Added to ${reviewRoute.name} and assigned to ${reviewingRequest.studentName}.`
+      );
+      setReviewingRequest(null);
+    } catch (err) {
+      toast.error(err?.message || 'Unable to approve custom stop request.');
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const handleRejectRequest = async () => {
+    if (!reviewingRequest) return;
+    setReviewBusy(true);
+    try {
+      await rejectCustomStopRequest({
+        requestUid: reviewingRequest.uid,
+        adminUid: user?.uid,
+        reason: reviewForm.rejectionReason,
+      });
+      toast.success(`Custom stop request from ${reviewingRequest.studentName} rejected.`);
+      setReviewingRequest(null);
+    } catch (err) {
+      toast.error(err?.message || 'Unable to reject custom stop request.');
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
+      {/* Custom Stop Requests Pending Admin Approval */}
+      {pendingStopRequests.length > 0 && (
+        <Card
+          title={
+            <span className="inline-flex items-center gap-2 text-[#0F172A]">
+              <Compass className="h-4 w-4 text-[#2563EB]" />
+              Custom Boarding Stop Requests ({pendingStopRequests.length} Pending)
+            </span>
+          }
+          subtitle="Students asking the bus to pick them up at a new custom stop — review location and approve to update the bus route automatically"
+        >
+          <div className="space-y-2.5">
+            {pendingStopRequests.map((req) => {
+              const b = busMap[req.busId] || null;
+              const r = b?.routeId ? routeMap[b.routeId] || null : null;
+              return (
+                <div
+                  key={req.uid}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 text-xs"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-[#0F172A]">{req.studentName}</span>
+                      <span className="rounded bg-white px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
+                        {req.rollNumber}
+                      </span>
+                      <StatusIndicator status={req.status} />
+                      <span className="text-[11px] text-slate-400">
+                        {formatRelativeTime(req.createdAt)}
+                      </span>
+                    </div>
+                    <p className="text-slate-700">
+                      <MapPin className="mr-1 inline h-3.5 w-3.5 text-[#2563EB]" />
+                      Requested Stop: <strong>{req.stopName}</strong> ({Number(req.latitude).toFixed(5)},{' '}
+                      {Number(req.longitude).toFixed(5)})
+                    </p>
+                    <p className="text-[11px] text-slate-600">
+                      Bus: <strong>{b?.busNumber || req.busNumber || '—'}</strong> • Route:{' '}
+                      <strong>{r?.name || req.routeName || 'No linked route'}</strong>
+                      {req.note ? ` • Note: "${req.note}"` : ''}
+                    </p>
+                  </div>
+
+                  <Button size="sm" onClick={() => openRequestReview(req)}>
+                    Review on Map &amp; Approve
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
       {/* Pending Money & Threshold Notification Center */}
       <Card
         title="Annual Transport Fee Collection & Pending Overview"
@@ -718,6 +913,137 @@ export default function StudentManagementSection({
             Save Commuter
           </Button>
         </div>
+      </Modal>
+
+      {/* Custom Stop Request Review & Route Acceptance Modal */}
+      <Modal
+        isOpen={Boolean(reviewingRequest)}
+        onClose={() => setReviewingRequest(null)}
+        title={`Review Custom Stop: ${reviewingRequest?.stopName || ''}`}
+        subtitle={`Requested by ${reviewingRequest?.studentName || ''} (${reviewingRequest?.rollNumber || ''}) • Bus ${reviewBus?.busNumber || reviewingRequest?.busNumber || ''}`}
+        size="lg"
+      >
+        {reviewingRequest && (
+          <div className="space-y-4">
+            <Map
+              key={`review-map-${reviewingRequest.uid}`}
+              heightClass="h-[300px]"
+              center={[Number(reviewingRequest.latitude), Number(reviewingRequest.longitude)]}
+              zoom={14}
+              stops={reviewRoute?.orderedStops || []}
+              polylines={reviewPolylines}
+              college={collegeSettings}
+              selectedPoint={{
+                lat: Number(reviewingRequest.latitude),
+                lng: Number(reviewingRequest.longitude),
+                label: `Requested: ${reviewingRequest.stopName}`,
+              }}
+            />
+
+            {!reviewRoute && (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-[#DC2626]">
+                Bus {reviewBus?.busNumber || ''} does not have a route linked yet. Please assign a route to this bus in Bus Management before approving.
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Approved Stop Name *
+                </label>
+                <input
+                  type="text"
+                  value={reviewForm.stopName}
+                  onChange={(e) =>
+                    setReviewForm((p) => ({ ...p, stopName: e.target.value }))
+                  }
+                  className="h-10 w-full rounded-lg border border-slate-300 px-3 text-xs focus:border-[#2563EB] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Route Stop Position
+                </label>
+                <select
+                  value={reviewForm.insertIndex}
+                  onChange={(e) =>
+                    setReviewForm((p) => ({ ...p, insertIndex: Number(e.target.value) }))
+                  }
+                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+                >
+                  <option value={0}>Stop #1 (Start of Route)</option>
+                  {(reviewRoute?.orderedStops || []).map((st, idx) => (
+                    <option key={st.id} value={idx + 1}>
+                      After #{st.order ?? idx + 1} ({st.name})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Annual Stop Fee (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={reviewForm.annualFee}
+                  onChange={(e) =>
+                    setReviewForm((p) => ({ ...p, annualFee: e.target.value }))
+                  }
+                  className="h-10 w-full rounded-lg border border-slate-300 px-3 text-xs focus:border-[#2563EB] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Rejection Reason (only if rejecting)
+              </label>
+              <input
+                type="text"
+                value={reviewForm.rejectionReason}
+                onChange={(e) =>
+                  setReviewForm((p) => ({ ...p, rejectionReason: e.target.value }))
+                }
+                placeholder="e.g. Narrow lane / off main highway, choose nearest junction"
+                className="h-10 w-full rounded-lg border border-slate-300 px-3 text-xs focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap justify-between gap-2 border-t border-slate-100 pt-4">
+              <Button
+                type="button"
+                variant="danger"
+                onClick={handleRejectRequest}
+                loading={reviewBusy}
+              >
+                <XCircle className="h-4 w-4" />
+                Reject Request
+              </Button>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setReviewingRequest(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="success"
+                  onClick={handleApproveRequest}
+                  loading={reviewBusy}
+                  disabled={!reviewRoute || !reviewForm.stopName.trim()}
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  Approve &amp; Add Stop to Route
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </Modal>
     </div>
   );

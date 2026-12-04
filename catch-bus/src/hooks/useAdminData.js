@@ -19,9 +19,11 @@ import {
   subscribeCollegeSettings,
   subscribeFeeSettings,
 } from '../services/settingsService';
+import { subscribeAllStopRequests } from '../services/stopRequestService';
 import {
   BUS_STATUS,
   DEFAULT_COLLEGE_SETTINGS,
+  STOP_REQUEST_STATUS,
   TRIP_STATUS,
   WAITING_STATUS,
 } from '../utils/constants';
@@ -45,6 +47,7 @@ export function useAdminData() {
   const [busNotifications, setBusNotifications] = useState([]);
   const [collegeSettings, setCollegeSettings] = useState(DEFAULT_COLLEGE_SETTINGS);
   const [feeSettings, setFeeSettings] = useState(DEFAULT_FEE_SETTINGS);
+  const [stopRequests, setStopRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -116,6 +119,7 @@ export function useAdminData() {
         if (settledCount < totalStreams) markSettled();
       }, handleError),
       subscribeFeeSettings(setFeeSettings, handleError),
+      subscribeAllStopRequests(setStopRequests, handleError),
     ];
 
     return () => {
@@ -183,10 +187,13 @@ export function useAdminData() {
       waitingStudents: waitingStudentsCount,
       todayComing,
       tomorrowComing,
+      pendingStopRequestsCount: stopRequests.filter(
+        (r) => r.status === STOP_REQUEST_STATUS.PENDING
+      ).length,
       todayLabel: formatShortDate(0),
       tomorrowLabel: formatShortDate(1),
     };
-  }, [buses, liveBuses, drivers, students, trips, waitingStatus, dailyAttendance]);
+  }, [buses, liveBuses, drivers, students, trips, waitingStatus, dailyAttendance, stopRequests]);
 
   const notifications = useMemo(() => {
     return [...globalNotifications, ...busNotifications].sort(
@@ -207,6 +214,7 @@ export function useAdminData() {
     notifications,
     collegeSettings,
     feeSettings,
+    stopRequests,
     stats,
     loading,
     error,

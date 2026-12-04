@@ -125,6 +125,29 @@
         ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('status').val() === 'active'",
         ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'"
       }
+    },
+
+    "stopRequests": {
+      ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+      "$uid": {
+        ".read": "auth != null && auth.token.email_verified === true && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+        ".write": "auth != null && auth.token.email_verified === true && ((root.child('users').child(auth.uid).child('role').val() === 'admin') || (auth.uid === $uid && root.child('users').child(auth.uid).child('status').val() === 'active' && (!newData.exists() || (newData.child('studentId').val() === auth.uid && newData.child('status').val() === 'PENDING'))))",
+        ".validate": "!newData.exists() || newData.hasChildren(['studentId', 'studentName', 'rollNumber', 'busId', 'stopName', 'latitude', 'longitude', 'status', 'createdAt'])"
+      }
+    },
+
+    "busChats": {
+      ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+      "$busId": {
+        ".read": "auth != null && root.child('users').child(auth.uid).child('status').val() === 'active' && ((auth.token.email_verified === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('students').child(auth.uid).child('busId').val() === $busId)) || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
+        "$dateKey": {
+          ".write": "auth != null && !newData.exists() && root.child('users').child(auth.uid).child('status').val() === 'active' && ((auth.token.email_verified === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('students').child(auth.uid).child('busId').val() === $busId)) || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
+          "$messageId": {
+            ".write": "auth != null && root.child('users').child(auth.uid).child('status').val() === 'active' && (!newData.exists() || newData.child('senderId').val() === auth.uid) && ((auth.token.email_verified === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('students').child(auth.uid).child('busId').val() === $busId)) || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
+            ".validate": "!newData.exists() || newData.hasChildren(['senderId', 'senderName', 'senderRole', 'text', 'chatDate', 'timestamp'])"
+          }
+        }
+      }
     }
   }
 }

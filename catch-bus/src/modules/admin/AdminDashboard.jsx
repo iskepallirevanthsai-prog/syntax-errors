@@ -25,6 +25,7 @@ export default function AdminDashboard() {
     notifications,
     collegeSettings,
     feeSettings,
+    stopRequests,
     stats,
     loading,
     error,
@@ -36,6 +37,7 @@ export default function AdminDashboard() {
       onSelectTab={setActiveTab}
       collegeName={collegeSettings?.name}
       activeBusCount={stats.activeBuses}
+      pendingStopRequestsCount={stats.pendingStopRequestsCount}
     >
       {error && (
         <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-[#DC2626]">
@@ -106,6 +108,9 @@ export default function AdminDashboard() {
           users={users}
           buses={buses}
           routes={routes}
+          stopRequests={stopRequests}
+          collegeSettings={collegeSettings}
+          feeSettings={feeSettings}
         />
       )}
 

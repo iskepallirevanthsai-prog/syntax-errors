@@ -113,6 +113,23 @@ const STATUS_STYLES = {
     dot: 'bg-[#16A34A]',
     label: 'Trip Update',
   },
+
+  // Custom stop request statuses
+  PENDING: {
+    bg: 'bg-amber-50 text-amber-700 border-amber-200',
+    dot: 'bg-[#F59E0B] animate-pulse',
+    label: 'Pending Approval',
+  },
+  APPROVED: {
+    bg: 'bg-emerald-50 text-[#16A34A] border-emerald-200',
+    dot: 'bg-[#16A34A]',
+    label: 'Approved',
+  },
+  REJECTED: {
+    bg: 'bg-red-50 text-[#DC2626] border-red-200',
+    dot: 'bg-[#DC2626]',
+    label: 'Rejected',
+  },
 };
 
 export default function StatusIndicator({ status, label, className = '' }) {

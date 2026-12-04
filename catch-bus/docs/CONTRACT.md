@@ -177,6 +177,35 @@ settings/fees
   baseAnnualFee: number
   ratePerKmAnnual: number
   zones: Array<{ id: string, name: string, maxKm: number, annualFee: number }>
+
+stopRequests/{uid}
+  studentId: string
+  studentName: string
+  rollNumber: string
+  passengerType: "student" | "faculty"
+  department?: string | null
+  busId: string
+  busNumber: string
+  routeId: string | null
+  routeName: string
+  stopName: string
+  latitude: number
+  longitude: number
+  note?: string | null
+  status: "PENDING" | "APPROVED" | "REJECTED"
+  approvedStopId?: string
+  approvedAnnualFee?: number
+  rejectionReason?: string | null
+  createdAt: number                  // Unix ms (serverTimestamp())
+  reviewedAt?: number
+
+busChats/{busId}/{dateKey}/{messageId} // dateKey = "YYYY-MM-DD" (temporary daily chat, stale keys purged daily)
+  senderId: string
+  senderName: string
+  senderRole: "driver" | "student" | "faculty"
+  text: string
+  chatDate: string                   // "YYYY-MM-DD"
+  timestamp: number                  // Unix ms (serverTimestamp())
 ```
 
 ---

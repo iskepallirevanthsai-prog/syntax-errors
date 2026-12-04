@@ -7,4 +7,5 @@ export { default as EmptyState } from './EmptyState';
 export { default as Skeleton, TableSkeleton } from './Skeleton';
 export { default as Map } from './Map';
 export { default as ProtectedRoute } from './ProtectedRoute';
+export { default as BusChatBox } from './BusChatBox';
 

@@ -7,6 +7,7 @@ import {
   subscribeDriverPublicName,
   subscribeStudentRecord,
 } from '../services/studentService';
+import { subscribeMyStopRequest } from '../../../services/stopRequestService';
 import { DEFAULT_COLLEGE_SETTINGS, USER_STATUS } from '../../../utils/constants';
 
 export function useStudentBus() {
@@ -17,6 +18,7 @@ export function useStudentBus() {
   const [routes, setRoutes] = useState([]);
   const [driverName, setDriverName] = useState(null);
   const [college, setCollege] = useState(DEFAULT_COLLEGE_SETTINGS);
+  const [stopRequest, setStopRequest] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -58,6 +60,7 @@ export function useStudentBus() {
         markSettled();
       }, handleErr),
       subscribeCollegeSettingsForStudent(setCollege, handleErr),
+      subscribeMyStopRequest(user.uid, setStopRequest, handleErr),
     ];
 
     return () => {
@@ -116,6 +119,7 @@ export function useStudentBus() {
     assignedStopIndex,
     driverName,
     college,
+    stopRequest,
     isApproved,
     needsOnboarding,
     loading,

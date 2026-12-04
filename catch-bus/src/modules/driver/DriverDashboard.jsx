@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
+  BusChatBox,
   Button,
   Card,
   EmptyState,
@@ -1340,6 +1341,16 @@ export default function DriverDashboard() {
                     </div>
                   )}
                 </Card>
+
+                <BusChatBox
+                  busId={assignedBusId}
+                  busNumber={bus?.busNumber}
+                  currentUserId={user?.uid}
+                  currentUserName={driverRecord?.name || profile?.name || 'Driver'}
+                  currentUserRole="driver"
+                  canClearChat
+                  heightClass="h-64"
+                />
               </div>
             </div>
           </>

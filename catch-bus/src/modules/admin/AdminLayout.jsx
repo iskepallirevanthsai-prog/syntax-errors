@@ -34,6 +34,7 @@ export default function AdminLayout({
   onSelectTab,
   collegeName,
   activeBusCount = 0,
+  pendingStopRequestsCount = 0,
   children,
 }) {
   const { profile, user, logout } = useAuth();
@@ -106,6 +107,16 @@ export default function AdminLayout({
                     }`}
                 >
                   {activeBusCount}
+                </span>
+              )}
+              {item.id === 'students' && pendingStopRequestsCount > 0 && (
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${isActive
+                      ? 'bg-white/20 text-white'
+                      : 'bg-amber-500/25 text-amber-300'
+                    }`}
+                >
+                  {pendingStopRequestsCount}
                 </span>
               )}
             </button>

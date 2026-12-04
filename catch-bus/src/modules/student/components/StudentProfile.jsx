@@ -2,6 +2,7 @@ import {
   Briefcase,
   Building2,
   Bus,
+  Compass,
   GraduationCap,
   Hash,
   IndianRupee,
@@ -23,7 +24,9 @@ export default function StudentProfile({
   assignedBus,
   assignedRoute,
   assignedStop,
+  stopRequest,
   onChangeSelection,
+  onRequestCustomStop,
   onClearSelection,
   onLogout,
 }) {
@@ -132,6 +135,14 @@ export default function StudentProfile({
                   ? `${assignedStop.name} (Scheduled pickup: ${assignedStop.scheduledTime || '—'})`
                   : 'Not selected'}
               </p>
+              {stopRequest && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-200/70 pt-2">
+                  <StatusIndicator status={stopRequest.status} />
+                  <span className="text-[11px] text-slate-600">
+                    Custom Stop: <strong>{stopRequest.stopName}</strong> (Bus {stopRequest.busNumber || '—'})
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 sm:col-span-2">
@@ -165,7 +176,7 @@ export default function StudentProfile({
             </div>
           </div>
 
-          <div className="flex flex-col gap-2.5 border-t border-slate-100 pt-4 sm:flex-row">
+          <div className="flex flex-col gap-2.5 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap">
             <Button
               variant="primary"
               onClick={onChangeSelection}
@@ -174,6 +185,16 @@ export default function StudentProfile({
               <RefreshCw className="h-4 w-4" />
               Change Bus &amp; Stop
             </Button>
+            {onRequestCustomStop && (
+              <Button
+                variant="secondary"
+                onClick={onRequestCustomStop}
+                className="flex-1 border-blue-200 text-[#2563EB] hover:bg-blue-50"
+              >
+                <Compass className="h-4 w-4" />
+                Request Custom Stop
+              </Button>
+            )}
             {onClearSelection && (
               <Button
                 variant="secondary"
