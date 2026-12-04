@@ -1,0 +1,157 @@
+import { useMemo, useState } from 'react';
+import { Crosshair, Radio } from 'lucide-react';
+import { Map, StatusIndicator } from '../../../components/shared';
+import { TRACKING_MODE, TRIP_STATUS } from '../../../utils/constants';
+import { formatRelativeTime } from '../../../utils/formatters';
+
+export default function StudentMap({
+  bus,
+  route,
+  assignedStop,
+  liveBus,
+  freshness,
+  college,
+  heightClass = 'h-[360px] sm:h-[440px]',
+}) {
+  const [recenterNonce, setRecenterNonce] = useState(0);
+  const [focusTarget, setFocusTarget] = useState('auto'); // 'auto' | 'bus' | 'stop'
+
+  const stops = useMemo(() => {
+    return (route?.orderedStops || []).map((s) => ({
+      ...s,
+      isHighlighted: assignedStop ? s.id === assignedStop.id : false,
+    }));
+  }, [route?.orderedStops, assignedStop]);
+
+  const polylines = useMemo(() => {
+    if (stops.length === 0) return [];
+    const pts = stops.map((s) => [Number(s.latitude), Number(s.longitude)]);
+    if (
+      college &&
+      Number.isFinite(Number(college.latitude)) &&
+      Number.isFinite(Number(college.longitude))
+    ) {
+      pts.push([Number(college.latitude), Number(college.longitude)]);
+    }
+    return pts.length >= 2
+      ? [
+          {
+            id: `student-route-${route?.id || 'line'}`,
+            positions: pts,
+            color: '#2563EB',
+            dashed: true,
+          },
+        ]
+      : [];
+  }, [stops, college, route?.id]);
+
+  const hasValidLiveCoords =
+    liveBus &&
+    Number.isFinite(Number(liveBus.latitude)) &&
+    Number.isFinite(Number(liveBus.longitude));
+
+  const mapBuses = useMemo(() => {
+    if (!bus || !hasValidLiveCoords) return [];
+    return [
+      {
+        busId: bus.id,
+        busNumber: bus.busNumber,
+        latitude: Number(liveBus.latitude),
+        longitude: Number(liveBus.longitude),
+        freshness,
+        tripStatus: liveBus.status,
+        popupContent: (
+          <div className="min-w-[180px] space-y-1 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-bold text-[#0F172A]">Bus {bus.busNumber}</span>
+              <StatusIndicator status={freshness} />
+            </div>
+            <p className="text-slate-600">Trip: {liveBus.status || 'NOT_STARTED'}</p>
+            <p className="text-slate-600">
+              Speed: {Math.round(liveBus.speedKmh || 0)} km/h
+            </p>
+            <p className="text-[11px] text-slate-400">
+              Updated {formatRelativeTime(liveBus.lastUpdated)}
+            </p>
+          </div>
+        ),
+      },
+    ];
+  }, [bus, liveBus, hasValidLiveCoords, freshness]);
+
+  const center = useMemo(() => {
+    if (focusTarget === 'bus' && hasValidLiveCoords) {
+      return [Number(liveBus.latitude), Number(liveBus.longitude)];
+    }
+    if (focusTarget === 'stop' && assignedStop) {
+      return [Number(assignedStop.latitude), Number(assignedStop.longitude)];
+    }
+    if (hasValidLiveCoords) {
+      return [Number(liveBus.latitude), Number(liveBus.longitude)];
+    }
+    if (assignedStop) {
+      return [Number(assignedStop.latitude), Number(assignedStop.longitude)];
+    }
+    return [college.latitude, college.longitude];
+  }, [focusTarget, hasValidLiveCoords, liveBus, assignedStop, college, recenterNonce]);
+
+  const handleRecenter = () => {
+    setFocusTarget(hasValidLiveCoords ? 'bus' : 'stop');
+    setRecenterNonce((n) => n + 1);
+  };
+
+  const isSimulation = liveBus?.trackingMode === TRACKING_MODE.SIMULATION;
+  const isTripStopped =
+    !liveBus ||
+    liveBus.status === TRIP_STATUS.NOT_STARTED ||
+    liveBus.status === TRIP_STATUS.COMPLETED ||
+    liveBus.status === TRIP_STATUS.CANCELLED;
+
+  return (
+    <div className="space-y-2.5">
+      {/* Status & Simulation Banners */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {liveBus?.status && <StatusIndicator status={liveBus.status} />}
+          {!isTripStopped && <StatusIndicator status={freshness} />}
+          {isSimulation && !isTripStopped && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-[11px] font-semibold text-purple-700">
+              <Radio className="h-3 w-3" />
+              Simulation Mode
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={handleRecenter}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0F172A] shadow-2xs transition-colors hover:border-[#2563EB] hover:text-[#2563EB]"
+        >
+          <Crosshair className="h-3.5 w-3.5" />
+          Recenter Map
+        </button>
+      </div>
+
+      {hasValidLiveCoords && (freshness === 'offline' || isTripStopped) && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          Showing last known position from{' '}
+          <strong>{formatRelativeTime(liveBus.lastUpdated)}</strong> ({liveBus.status}).
+        </div>
+      )}
+
+      <Map
+        key={`map-${bus?.id || 'none'}-${recenterNonce}`}
+        heightClass={heightClass}
+        center={center}
+        zoom={hasValidLiveCoords ? 14 : 13}
+        autoFit={focusTarget === 'auto'}
+        buses={mapBuses}
+        stops={stops}
+        polylines={polylines}
+        college={college}
+        showSchematicBadge={polylines.length > 0}
+      />
+    </div>
+  );
+}
+

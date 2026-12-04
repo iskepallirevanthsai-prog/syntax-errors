@@ -1,0 +1,177 @@
+import { onValue, ref, serverTimestamp, set, update } from 'firebase/database';
+import { db } from '../../../config/firebase';
+import {
+  BUS_STATUS,
+  DEFAULT_COLLEGE_SETTINGS,
+  ROUTE_STATUS,
+  USER_STATUS,
+  WAITING_STATUS,
+} from '../../../utils/constants';
+import { normalizeStops } from '../../../utils/formatters';
+
+function ensureDb() {
+  if (!db) throw new Error('Firebase Realtime Database is not configured.');
+  return db;
+}
+
+export function subscribeStudentRecord(uid, callback, onError) {
+  const database = ensureDb();
+  return onValue(
+    ref(database, `students/${uid}`),
+    (snapshot) => {
+      callback(snapshot.exists() ? { uid, ...snapshot.val() } : null);
+    },
+    onError
+  );
+}
+
+export function subscribeActiveBuses(callback, onError) {
+  const database = ensureDb();
+  return onValue(
+    ref(database, 'buses'),
+    (snapshot) => {
+      const val = snapshot.val() || {};
+      const list = Object.entries(val)
+        .map(([id, bus]) => ({ id, ...bus }))
+        .filter((b) => b.status === BUS_STATUS.ACTIVE);
+      list.sort((a, b) => String(a.busNumber || '').localeCompare(String(b.busNumber || '')));
+      callback(list);
+    },
+    onError
+  );
+}
+
+export function subscribeActiveRoutes(callback, onError) {
+  const database = ensureDb();
+  return onValue(
+    ref(database, 'routes'),
+    (snapshot) => {
+      const val = snapshot.val() || {};
+      const list = Object.entries(val)
+        .map(([id, route]) => ({
+          id,
+          ...route,
+          orderedStops: normalizeStops(route.stops),
+        }))
+        .filter((r) => r.status !== ROUTE_STATUS.INACTIVE);
+      list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+      callback(list);
+    },
+    onError
+  );
+}
+
+/**
+ * Subscribe ONLY to the driver's public display name (email/phone stay private per RTDB rules).
+ */
+export function subscribeDriverPublicName(driverId, callback, onError) {
+  const database = ensureDb();
+  return onValue(
+    ref(database, `drivers/${driverId}/name`),
+    (snapshot) => {
+      callback(snapshot.exists() ? snapshot.val() : null);
+    },
+    onError
+  );
+}
+
+export function subscribeCollegeSettingsForStudent(callback, onError) {
+  const database = ensureDb();
+  return onValue(
+    ref(database, 'settings/college'),
+    (snapshot) => {
+      callback(snapshot.exists() ? snapshot.val() : DEFAULT_COLLEGE_SETTINGS);
+    },
+    onError
+  );
+}
+
+export function subscribeLiveBus(busId, callback, onError) {
+  const database = ensureDb();
+  return onValue(
+    ref(database, `liveBuses/${busId}`),
+    (snapshot) => {
+      callback(snapshot.exists() ? snapshot.val() : null);
+    },
+    onError
+  );
+}
+
+/**
+ * Subscribe ONLY to the current student's own waiting record (students cannot read peers).
+ */
+export function subscribeMyWaitingStatus(busId, uid, callback, onError) {
+  const database = ensureDb();
+  return onValue(
+    ref(database, `waitingStatus/${busId}/${uid}`),
+    (snapshot) => {
+      callback(snapshot.exists() ? snapshot.val() : null);
+    },
+    onError
+  );
+}
+
+/**
+ * Save student onboarding / bus & stop selection after validating against active routes.
+ * Respects RTDB rules: student cannot alter `status` or `role`.
+ */
+export async function saveStudentSelection({
+  uid,
+  name,
+  rollNumber,
+  busId,
+  stopId,
+  existingStatus = USER_STATUS.ACTIVE,
+  buses = [],
+  routes = [],
+}) {
+  const database = ensureDb();
+  if (!uid) throw new Error('Authenticated student UID is required.');
+
+  const cleanName = String(name || '').trim();
+  const cleanRoll = String(rollNumber || '').trim().toUpperCase();
+  if (!cleanName || !cleanRoll) {
+    throw new Error('Student name and roll number are required.');
+  }
+
+  const targetBus = buses.find((b) => b.id === busId && b.status === BUS_STATUS.ACTIVE);
+  if (!targetBus) {
+    throw new Error('Selected bus is unavailable or inactive.');
+  }
+
+  const targetRoute = routes.find((r) => r.id === targetBus.routeId);
+  const validStop = targetRoute?.orderedStops?.find((s) => s.id === stopId);
+  if (!targetRoute || !validStop) {
+    throw new Error('Selected boarding stop does not belong to the chosen bus route.');
+  }
+
+  await update(ref(database), {
+    [`students/${uid}/name`]: cleanName,
+    [`students/${uid}/rollNumber`]: cleanRoll,
+    [`students/${uid}/busId`]: targetBus.id,
+    [`students/${uid}/stopId`]: validStop.id,
+    [`students/${uid}/status`]: existingStatus || USER_STATUS.ACTIVE,
+    [`users/${uid}/name`]: cleanName,
+  });
+}
+
+export async function updateMyWaitingStatus({
+  busId,
+  uid,
+  stopId,
+  tripId = null,
+  isWaiting = true,
+}) {
+  const database = ensureDb();
+  if (!busId || !uid || !stopId) {
+    throw new Error('Bus and boarding stop must be selected first.');
+  }
+
+  await set(ref(database, `waitingStatus/${busId}/${uid}`), {
+    stopId,
+    tripId: tripId || null,
+    status: isWaiting ? WAITING_STATUS.WAITING : WAITING_STATUS.CANCELLED,
+    updatedAt: serverTimestamp(),
+  });
+}
+

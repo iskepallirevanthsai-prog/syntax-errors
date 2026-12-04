@@ -1,61 +1,348 @@
-import { Bus, LogOut, MapPin } from 'lucide-react';
-import { Button, Card, StatusIndicator } from '../../components/shared';
+import { useState } from 'react';
+import {
+  AlertCircle,
+  Bell,
+  Bus,
+  Home,
+  LogOut,
+  Map as MapIcon,
+  ShieldAlert,
+  User,
+} from 'lucide-react';
+import { Button, Card, Skeleton } from '../../components/shared';
 import { useAuth } from '../../hooks/useAuth';
+import { useStudentBus } from './hooks/useStudentBus';
+import { useLiveBus } from './hooks/useLiveBus';
+import { useNotifications } from './hooks/useNotifications';
+import BusSelection from './components/BusSelection';
+import BusDetails from './components/BusDetails';
+import StudentMap from './components/StudentMap';
+import RouteTimeline from './components/RouteTimeline';
+import WaitingStatus from './components/WaitingStatus';
+import NotificationCenter from './components/NotificationCenter';
+import StudentProfile from './components/StudentProfile';
 
-/**
- * Placeholder Student Dashboard for Member 3 (branch: feature/student-interface).
- * Member 3 should replace/expand this module while adhering to docs/CONTRACT.md.
- */
+const NAV_TABS = [
+  { id: 'home', label: 'Home', icon: Home },
+  { id: 'track', label: 'Track Bus', icon: MapIcon },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
+  { id: 'profile', label: 'Profile', icon: User },
+];
+
 export default function StudentDashboard() {
-  const { profile, user, logout } = useAuth();
+  const { user, profile, logout } = useAuth();
+  const [activeTab, setActiveTab] = useState('home');
+  const [isChangingSelection, setIsChangingSelection] = useState(false);
 
-  return (
-    <div className="min-h-screen bg-[#F8FAFC] p-6">
-      <div className="mx-auto max-w-4xl space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-6 py-4 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2563EB] text-white">
-              <Bus className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-lg font-bold text-[#0F172A]">Student Portal</h1>
-              <p className="text-xs text-slate-500">
-                Signed in as {profile?.name || user?.email} ({profile?.role})
-              </p>
-            </div>
+  const {
+    studentRecord,
+    buses,
+    routes,
+    assignedBus,
+    assignedRoute,
+    assignedStop,
+    assignedStopIndex,
+    driverName,
+    college,
+    isApproved,
+    needsOnboarding,
+    loading,
+    error,
+  } = useStudentBus();
+
+  const { liveBus, freshness } = useLiveBus(assignedBus?.id || null);
+
+  const { notifications, readSet, unreadCount, markAsRead, markAllRead } =
+    useNotifications({
+      uid: user?.uid,
+      busId: assignedBus?.id || null,
+      stopId: assignedStop?.id || null,
+    });
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] p-4 sm:p-6">
+        <div className="mx-auto max-w-4xl space-y-4">
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-44 w-full" />
+          <Skeleton className="h-72 w-full" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!isApproved) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-4">
+        <Card className="w-full max-w-md text-center">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-amber-50 text-[#F59E0B]">
+            <ShieldAlert className="h-6 w-6" />
           </div>
+          <h2 className="text-lg font-bold text-[#0F172A]">
+            Pending Administrator Approval
+          </h2>
+          <p className="mt-2 text-xs leading-relaxed text-slate-600">
+            Your account status is currently{' '}
+            <strong>{studentRecord?.status || profile?.status || 'pending'}</strong>.
+            Please contact your college transportation administrator to activate access.
+          </p>
+          <Button variant="secondary" onClick={logout} className="mt-5 w-full">
+            <LogOut className="h-4 w-4" />
+            Sign Out
+          </Button>
+        </Card>
+      </div>
+    );
+  }
 
-          <div className="flex items-center gap-3">
-            <StatusIndicator status="active" />
-            <Button variant="secondary" size="sm" onClick={logout}>
+  if (needsOnboarding || isChangingSelection) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC]">
+        <header className="sticky top-0 z-30 border-b border-slate-200 bg-white px-4 py-3.5">
+          <div className="mx-auto flex max-w-3xl items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#2563EB] text-white">
+                <Bus className="h-5 w-5" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-[#0F172A]">Catch Bus</p>
+                <p className="text-[11px] text-slate-500">Student Onboarding</p>
+              </div>
+            </div>
+            <Button variant="ghost" size="sm" onClick={logout}>
               <LogOut className="h-4 w-4" />
               Sign Out
             </Button>
           </div>
         </header>
 
-        <Card
-          title="Student Live Tracking Placeholder"
-          subtitle="Branch: feature/student-interface — Owned by Member 3"
-        >
-          <div className="space-y-4 text-sm text-slate-600">
-            <div className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs text-emerald-900">
-              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#16A34A]" />
-              <div>
-                <p className="font-semibold">Integration Ready</p>
-                <p className="mt-1">
-                  Student authentication and privacy-scoped RTDB rules are active. Subscribe to your
-                  assigned bus in <code>liveBuses/{'{busId}'}</code>, route stops in{' '}
-                  <code>routes/{'{routeId}'}</code>, announcements in <code>notifications/</code>,
-                  and publish boarding intent to <code>waitingStatus/{'{busId}/{uid}'}</code> per{' '}
-                  <code>docs/CONTRACT.md</code>.
-                </p>
+        <BusSelection
+          uid={user?.uid}
+          initialName={studentRecord?.name || profile?.name || ''}
+          initialRollNumber={studentRecord?.rollNumber || ''}
+          initialBusId={studentRecord?.busId || ''}
+          initialStopId={studentRecord?.stopId || ''}
+          existingStatus={studentRecord?.status}
+          buses={buses}
+          routes={routes}
+          onComplete={() => {
+            setIsChangingSelection(false);
+            setActiveTab('home');
+          }}
+          onCancel={
+            !needsOnboarding ? () => setIsChangingSelection(false) : undefined
+          }
+        />
+      </div>
+    );
+  }
+
+  const displayName = studentRecord?.name || profile?.name || 'Student';
+  const firstName = displayName.split(' ')[0];
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] pb-24">
+      {/* Top Sticky App Bar */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
+        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3.5">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2563EB] text-white shadow-xs">
+              <Bus className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-sm font-bold text-[#0F172A] sm:text-base">
+                Hi, {firstName}
+              </h1>
+              <p className="text-[11px] text-slate-500">
+                Bus {assignedBus?.busNumber} • {assignedStop?.name}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('notifications')}
+              className="relative rounded-xl border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50"
+              aria-label="Notifications"
+            >
+              <Bell className="h-4 w-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#DC2626] px-1 text-[10px] font-bold text-white">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-5xl space-y-5 px-4 py-5">
+        {error && (
+          <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-[#DC2626]">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {activeTab === 'home' && (
+          <div className="space-y-5">
+            <BusDetails
+              bus={assignedBus}
+              route={assignedRoute}
+              assignedStop={assignedStop}
+              assignedStopIndex={assignedStopIndex}
+              driverName={driverName}
+              liveBus={liveBus}
+              freshness={freshness}
+            />
+
+            <WaitingStatus
+              uid={user?.uid}
+              busId={assignedBus?.id}
+              stopId={assignedStop?.id}
+              stopName={assignedStop?.name}
+              liveBus={liveBus}
+            />
+
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+              <Card
+                className="lg:col-span-7"
+                title="Live Bus Preview"
+                subtitle="Real-time OpenStreetMap tracking"
+                action={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setActiveTab('track')}
+                  >
+                    Full Map
+                  </Button>
+                }
+              >
+                <StudentMap
+                  bus={assignedBus}
+                  route={assignedRoute}
+                  assignedStop={assignedStop}
+                  liveBus={liveBus}
+                  freshness={freshness}
+                  college={college}
+                  heightClass="h-[280px]"
+                />
+              </Card>
+
+              <div className="lg:col-span-5">
+                <RouteTimeline
+                  route={assignedRoute}
+                  assignedStopId={assignedStop?.id}
+                  liveBus={liveBus}
+                  college={college}
+                />
               </div>
             </div>
           </div>
-        </Card>
-      </div>
+        )}
+
+        {activeTab === 'track' && (
+          <div className="space-y-5">
+            <Card
+              title={`Live Tracking — Bus ${assignedBus?.busNumber || ''}`}
+              subtitle={`${assignedRoute?.origin || ''} → ${assignedRoute?.destination || ''}`}
+            >
+              <StudentMap
+                bus={assignedBus}
+                route={assignedRoute}
+                assignedStop={assignedStop}
+                liveBus={liveBus}
+                freshness={freshness}
+                college={college}
+                heightClass="h-[420px] sm:h-[480px]"
+              />
+            </Card>
+
+            <BusDetails
+              bus={assignedBus}
+              route={assignedRoute}
+              assignedStop={assignedStop}
+              assignedStopIndex={assignedStopIndex}
+              driverName={driverName}
+              liveBus={liveBus}
+              freshness={freshness}
+            />
+
+            <RouteTimeline
+              route={assignedRoute}
+              assignedStopId={assignedStop?.id}
+              liveBus={liveBus}
+              college={college}
+            />
+          </div>
+        )}
+
+        {activeTab === 'notifications' && (
+          <NotificationCenter
+            notifications={notifications}
+            readSet={readSet}
+            unreadCount={unreadCount}
+            assignedBusNumber={assignedBus?.busNumber}
+            assignedStopId={assignedStop?.id}
+            onMarkAsRead={markAsRead}
+            onMarkAllRead={markAllRead}
+          />
+        )}
+
+        {activeTab === 'profile' && (
+          <StudentProfile
+            user={user}
+            profile={profile}
+            studentRecord={studentRecord}
+            assignedBus={assignedBus}
+            assignedRoute={assignedRoute}
+            assignedStop={assignedStop}
+            onChangeSelection={() => setIsChangingSelection(true)}
+            onLogout={logout}
+          />
+        )}
+      </main>
+
+      {/* Mobile-First Bottom Navigation Bar */}
+      <nav
+        aria-label="Student Navigation"
+        className="fixed right-0 bottom-0 left-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-xs"
+      >
+        <div className="mx-auto grid max-w-xl grid-cols-4">
+          {NAV_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-semibold transition-colors ${
+                  isActive
+                    ? 'text-[#2563EB]'
+                    : 'text-slate-500 hover:text-[#0F172A]'
+                }`}
+              >
+                <span className="relative">
+                  <Icon className="h-5 w-5" />
+                  {tab.id === 'notifications' && unreadCount > 0 && (
+                    <span className="absolute -top-1.5 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#DC2626] px-1 text-[9px] font-bold text-white">
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  )}
+                </span>
+                <span>{tab.label}</span>
+                {isActive && (
+                  <span className="absolute top-0 h-0.5 w-10 rounded-full bg-[#2563EB]" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
 }
-

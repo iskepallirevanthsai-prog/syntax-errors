@@ -1,0 +1,155 @@
+import { Bus, Clock, MapPin, Navigation, Radio, UserCheck } from 'lucide-react';
+import { Card, StatusIndicator } from '../../../components/shared';
+import { TRACKING_MODE, TRIP_STATUS } from '../../../utils/constants';
+import { formatRelativeTime } from '../../../utils/formatters';
+import {
+  computeArrivalEstimate,
+  formatDistance,
+} from '../utils/calculateDistance';
+
+export default function BusDetails({
+  bus,
+  route,
+  assignedStop,
+  assignedStopIndex,
+  driverName,
+  liveBus,
+  freshness,
+}) {
+  const orderedStops = route?.orderedStops || [];
+  const arrival = computeArrivalEstimate({
+    liveBus,
+    targetStop: assignedStop,
+    studentStopIndex: assignedStopIndex,
+  });
+
+  const currentIdx =
+    typeof liveBus?.currentStopIndex === 'number' ? liveBus.currentStopIndex : 0;
+  const nextStop =
+    orderedStops[currentIdx] || orderedStops[0] || null;
+
+  const isTripActive =
+    liveBus &&
+    (liveBus.status === TRIP_STATUS.ON_ROUTE ||
+      liveBus.status === TRIP_STATUS.DELAYED ||
+      liveBus.status === TRIP_STATUS.BREAKDOWN);
+
+  const freshnessDisplay = !isTripActive
+    ? { status: liveBus?.status || TRIP_STATUS.NOT_STARTED, label: undefined }
+    : {
+        status: freshness,
+        label:
+          freshness === 'live'
+            ? 'LIVE GPS'
+            : freshness === 'stale'
+            ? 'STALE'
+            : 'OFFLINE',
+      };
+
+  return (
+    <Card className="overflow-hidden">
+      {/* Top Status Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+        <div className="flex items-center gap-3">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#2563EB] text-white shadow-sm">
+            <Bus className="h-6 w-6" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-bold text-[#0F172A]">
+                Bus {bus?.busNumber || '—'}
+              </h2>
+              {liveBus?.trackingMode === TRACKING_MODE.SIMULATION && isTripActive && (
+                <StatusIndicator status={TRACKING_MODE.SIMULATION} />
+              )}
+            </div>
+            <p className="text-xs text-slate-500">
+              {route?.name || 'Assigned Route'} • {bus?.registrationNumber || ''}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusIndicator status={liveBus?.status || TRIP_STATUS.NOT_STARTED} />
+          <StatusIndicator
+            status={freshnessDisplay.status}
+            label={freshnessDisplay.label}
+          />
+        </div>
+      </div>
+
+      {/* Primary ETA & Distance Callout */}
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3">
+          <p className="text-[11px] font-medium text-blue-700">Approx. ETA</p>
+          <p
+            className={`mt-1 text-base font-bold ${
+              arrival.status === 'STOP_PASSED'
+                ? 'text-[#DC2626]'
+                : 'text-[#0F172A]'
+            }`}
+          >
+            {arrival.label}
+          </p>
+          <p className="mt-0.5 text-[10px] text-slate-500">Straight-line estimate</p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+          <p className="text-[11px] font-medium text-slate-500">Distance Left</p>
+          <p className="mt-1 text-base font-bold text-[#0F172A]">
+            {formatDistance(arrival.distanceKm)}
+          </p>
+          <p className="mt-0.5 text-[10px] text-slate-400">To your stop</p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+          <p className="text-[11px] font-medium text-slate-500">Scheduled Pickup</p>
+          <p className="mt-1 flex items-center gap-1 text-base font-bold text-[#0F172A]">
+            <Clock className="h-4 w-4 text-[#16A34A]" />
+            {assignedStop?.scheduledTime || bus?.departureTime || '—'}
+          </p>
+          <p className="mt-0.5 truncate text-[10px] text-slate-400">
+            {assignedStop?.name || 'Stop'}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+          <p className="text-[11px] font-medium text-slate-500">Last GPS Update</p>
+          <p className="mt-1 flex items-center gap-1 text-sm font-bold text-[#0F172A]">
+            <Radio className="h-3.5 w-3.5 text-[#2563EB]" />
+            {formatRelativeTime(liveBus?.lastUpdated)}
+          </p>
+          <p className="mt-0.5 text-[10px] text-slate-400">
+            {liveBus?.speedKmh ? `${Math.round(liveBus.speedKmh)} km/h` : 'Speed N/A'}
+          </p>
+        </div>
+      </div>
+
+      {/* Metadata Row */}
+      <div className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600 sm:grid-cols-3">
+        <div className="flex items-center gap-2">
+          <MapPin className="h-4 w-4 shrink-0 text-[#2563EB]" />
+          <span className="truncate">
+            <strong>Your Stop:</strong> {assignedStop?.name || 'Not selected'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Navigation className="h-4 w-4 shrink-0 text-[#16A34A]" />
+          <span className="truncate">
+            <strong>Next Stop:</strong>{' '}
+            {isTripActive && nextStop ? nextStop.name : 'Trip not active'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <UserCheck className="h-4 w-4 shrink-0 text-slate-500" />
+          <span className="truncate">
+            <strong>Driver:</strong> {driverName || 'Assigned'}
+          </span>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
