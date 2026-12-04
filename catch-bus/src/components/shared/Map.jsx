@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import L from 'leaflet';
 import {
   MapContainer,
@@ -52,6 +52,16 @@ function createCollegeIcon() {
   });
 }
 
+function createUserGpsIcon() {
+  return L.divIcon({
+    className: 'catch-bus-user-gps-marker',
+    html: `<div style="width:16px;height:16px;border-radius:9999px;background:#2563EB;border:3px solid #fff;box-shadow:0 0 0 5px rgba(37,99,235,0.28);"></div>`,
+    iconSize: [16, 16],
+    iconAnchor: [8, 8],
+    popupAnchor: [0, -8],
+  });
+}
+
 function MapClickHandler({ onMapClick }) {
   useMapEvents({
     click(e) {
@@ -63,23 +73,30 @@ function MapClickHandler({ onMapClick }) {
   return null;
 }
 
-function MapViewportUpdater({ center, zoom, fitPoints }) {
+function MapViewportUpdater({ center, zoom, fitPoints, autoFit }) {
   const map = useMap();
+  const hasFittedRef = useRef(false);
 
   useEffect(() => {
-    if (fitPoints && fitPoints.length >= 2) {
+    if (!autoFit) {
+      hasFittedRef.current = false;
+      return;
+    }
+    if (!hasFittedRef.current && fitPoints && fitPoints.length >= 2) {
       const bounds = L.latLngBounds(fitPoints);
       map.fitBounds(bounds, { padding: [42, 42], maxZoom: 15 });
-    } else if (fitPoints && fitPoints.length === 1) {
+      hasFittedRef.current = true;
+    } else if (!hasFittedRef.current && fitPoints && fitPoints.length === 1) {
       map.setView(fitPoints[0], zoom || 14);
+      hasFittedRef.current = true;
     }
-  }, [map, fitPoints, zoom]);
+  }, [map, fitPoints, zoom, autoFit]);
 
   useEffect(() => {
-    if ((!fitPoints || fitPoints.length === 0) && center) {
+    if (!autoFit && center) {
       map.setView(center, zoom);
     }
-  }, [map, center, zoom, fitPoints]);
+  }, [map, center, zoom, autoFit]);
 
   return null;
 }
@@ -92,6 +109,7 @@ export default function Map({
   stops = [],
   polylines = [],
   college = null,
+  studentLocation = null,
   onMapClick = null,
   selectedPoint = null,
   autoFit = false,
@@ -102,20 +120,35 @@ export default function Map({
     if (!autoFit) return null;
     const pts = [];
     buses.forEach((b) => {
-      if (Number.isFinite(b.latitude) && Number.isFinite(b.longitude)) {
-        pts.push([b.latitude, b.longitude]);
+      const lat = Number(b.latitude);
+      const lng = Number(b.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        pts.push([lat, lng]);
       }
     });
     stops.forEach((s) => {
-      if (Number.isFinite(s.latitude) && Number.isFinite(s.longitude)) {
-        pts.push([s.latitude, s.longitude]);
+      const lat = Number(s.latitude);
+      const lng = Number(s.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        pts.push([lat, lng]);
       }
     });
-    if (college && Number.isFinite(college.latitude) && Number.isFinite(college.longitude)) {
-      pts.push([college.latitude, college.longitude]);
+    if (college) {
+      const lat = Number(college.latitude);
+      const lng = Number(college.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        pts.push([lat, lng]);
+      }
+    }
+    if (studentLocation) {
+      const lat = Number(studentLocation.latitude);
+      const lng = Number(studentLocation.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        pts.push([lat, lng]);
+      }
     }
     return pts;
-  }, [autoFit, buses, stops, college]);
+  }, [autoFit, buses, stops, college, studentLocation]);
 
   return (
     <div
@@ -132,7 +165,12 @@ export default function Map({
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
 
-        <MapViewportUpdater center={center} zoom={zoom} fitPoints={fitPoints} />
+        <MapViewportUpdater
+          center={center}
+          zoom={zoom}
+          fitPoints={fitPoints}
+          autoFit={autoFit}
+        />
         {onMapClick && <MapClickHandler onMapClick={onMapClick} />}
 
         {polylines.map((line) => (
@@ -218,6 +256,30 @@ export default function Map({
             <Popup>{bus.popupContent}</Popup>
           </Marker>
         ))}
+
+        {studentLocation &&
+          Number.isFinite(Number(studentLocation.latitude)) &&
+          Number.isFinite(Number(studentLocation.longitude)) && (
+            <Marker
+              position={[
+                Number(studentLocation.latitude),
+                Number(studentLocation.longitude),
+              ]}
+              icon={createUserGpsIcon()}
+            >
+              <Popup>
+                <div className="text-xs">
+                  <p className="font-semibold text-[#2563EB]">
+                    {studentLocation.label || 'Your Current Location'}
+                  </p>
+                  <p className="text-slate-500">
+                    {Number(studentLocation.latitude).toFixed(5)},{' '}
+                    {Number(studentLocation.longitude).toFixed(5)}
+                  </p>
+                </div>
+              </Popup>
+            </Marker>
+          )}
       </MapContainer>
 
       {showSchematicBadge && (
