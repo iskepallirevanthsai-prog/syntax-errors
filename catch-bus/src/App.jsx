@@ -14,7 +14,7 @@ import StudentDashboard from './modules/student/StudentDashboard';
 import { ROLES } from './utils/constants';
 
 function RoleHomeRedirect() {
-  const { user, profile, loading } = useAuth();
+  const { user, emailVerified, profile, loading } = useAuth();
 
   if (loading) {
     return <LoadingSpinner fullScreen label="Loading Catch Bus..." />;
@@ -24,7 +24,7 @@ function RoleHomeRedirect() {
     return <Navigate to="/login" replace />;
   }
 
-  if (!user.emailVerified) {
+  if (!emailVerified) {
     return <Navigate to="/verify-email" replace />;
   }
 

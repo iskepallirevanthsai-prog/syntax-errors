@@ -21,7 +21,7 @@ export function getDashboardPathByRole(role) {
 }
 
 export default function LoginPage() {
-  const { user, profile, loading, login, isFirebaseConfigured } = useAuth();
+  const { user, emailVerified, profile, loading, login, isFirebaseConfigured } = useAuth();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
@@ -31,14 +31,14 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (loading || !user) return;
-    if (!user.emailVerified) {
+    if (!emailVerified) {
       navigate('/verify-email', { replace: true });
       return;
     }
     if (profile?.role) {
       navigate(getDashboardPathByRole(profile.role), { replace: true });
     }
-  }, [user, profile, loading, navigate]);
+  }, [user, emailVerified, profile, loading, navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();

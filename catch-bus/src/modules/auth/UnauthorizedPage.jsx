@@ -1,5 +1,6 @@
 import { Link, useNavigate } from 'react-router-dom';
-import { ShieldAlert, LogOut, ArrowLeft } from 'lucide-react';
+import { ShieldAlert, LogOut, ArrowLeft, Copy } from 'lucide-react';
+import toast from 'react-hot-toast';
 import AuthLayout from './AuthLayout';
 import { Button } from '../../components/shared';
 import { useAuth } from '../../hooks/useAuth';
@@ -7,7 +8,7 @@ import { getDashboardPathByRole } from './LoginPage';
 import { USER_STATUS } from '../../utils/constants';
 
 export default function UnauthorizedPage() {
-  const { user, profile, logout } = useAuth();
+  const { user, emailVerified, profile, logout } = useAuth();
   const navigate = useNavigate();
 
   const isSuspended = profile && profile.status !== USER_STATUS.ACTIVE;
@@ -15,6 +16,12 @@ export default function UnauthorizedPage() {
   const handleLogout = async () => {
     await logout();
     navigate('/login', { replace: true });
+  };
+
+  const copyUid = () => {
+    if (!user?.uid) return;
+    navigator.clipboard.writeText(user.uid);
+    toast.success('UID copied to clipboard');
   };
 
   return (
@@ -30,8 +37,36 @@ export default function UnauthorizedPage() {
         <p className="text-sm leading-relaxed text-slate-600">
           {isSuspended
             ? `Your account status is currently "${profile.status}". Contact the campus transportation administrator to reactivate your access.`
-            : 'Your role does not permit access to this route, or your user profile has not been initialized yet.'}
+            : 'Your current account role does not allow access to that page, or your user profile node in Firebase Realtime Database has not been initialized yet.'}
         </p>
+
+        {user && (
+          <div className="space-y-1.5 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left text-xs text-slate-600">
+            <p>
+              <strong>Signed in as:</strong> {user.email}
+            </p>
+            <p className="flex items-center justify-between gap-2">
+              <span className="truncate">
+                <strong>UID:</strong> <code className="font-mono">{user.uid}</code>
+              </span>
+              <button
+                type="button"
+                onClick={copyUid}
+                className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-medium hover:bg-slate-100"
+              >
+                <Copy className="h-3 w-3" />
+                Copy
+              </button>
+            </p>
+            <p>
+              <strong>Current Role:</strong>{' '}
+              <code className="font-mono">{profile?.role || 'missing in users/{uid}'}</code>
+            </p>
+            <p>
+              <strong>Email Verified:</strong> {emailVerified ? 'Yes' : 'No'}
+            </p>
+          </div>
+        )}
 
         <div className="flex flex-col gap-2.5 sm:flex-row">
           {user && profile?.role && !isSuspended && (
@@ -51,4 +86,3 @@ export default function UnauthorizedPage() {
     </AuthLayout>
   );
 }
-

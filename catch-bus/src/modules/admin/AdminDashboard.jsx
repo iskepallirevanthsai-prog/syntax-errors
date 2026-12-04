@@ -121,7 +121,10 @@ export default function AdminDashboard() {
       )}
 
       {activeTab === 'settings' && (
-        <SettingsSection collegeSettings={collegeSettings} />
+        <SettingsSection
+          collegeSettings={collegeSettings}
+          users={users}
+        />
       )}
     </AdminLayout>
   );

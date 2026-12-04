@@ -17,6 +17,7 @@ export const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
+  const [emailVerified, setEmailVerified] = useState(false);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [authReady, setAuthReady] = useState(false);
@@ -38,6 +39,7 @@ export function AuthProvider({ children }) {
 
       if (!firebaseUser) {
         setUser(null);
+        setEmailVerified(false);
         setProfile(null);
         setLoading(false);
         setAuthReady(true);
@@ -45,6 +47,7 @@ export function AuthProvider({ children }) {
       }
 
       setUser(firebaseUser);
+      setEmailVerified(Boolean(firebaseUser.emailVerified));
       setLoading(true);
 
       const userRef = ref(db, `users/${firebaseUser.uid}`);
@@ -78,7 +81,11 @@ export function AuthProvider({ children }) {
     if (!auth) throw new Error('Firebase is not configured.');
     const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
     await reload(cred.user);
+    if (cred.user.emailVerified) {
+      await cred.user.getIdToken(true);
+    }
     setUser(auth.currentUser);
+    setEmailVerified(Boolean(auth.currentUser?.emailVerified));
     return cred;
   }, []);
 
@@ -115,6 +122,7 @@ export function AuthProvider({ children }) {
     if (!auth) return;
     await signOut(auth);
     setUser(null);
+    setEmailVerified(false);
     setProfile(null);
   }, []);
 
@@ -131,14 +139,20 @@ export function AuthProvider({ children }) {
   const refreshAuthUser = useCallback(async () => {
     if (!auth?.currentUser) return false;
     await reload(auth.currentUser);
-    const refreshed = auth.currentUser;
-    setUser({ ...refreshed });
-    return Boolean(refreshed?.emailVerified);
+    const verified = Boolean(auth.currentUser?.emailVerified);
+    if (verified) {
+      // Force-refresh ID token so RTDB security rules immediately see email_verified === true.
+      await auth.currentUser.getIdToken(true);
+    }
+    setUser(auth.currentUser);
+    setEmailVerified(verified);
+    return verified;
   }, []);
 
   const value = useMemo(
     () => ({
       user,
+      emailVerified,
       profile,
       loading: loading || !authReady,
       isFirebaseConfigured,
@@ -151,6 +165,7 @@ export function AuthProvider({ children }) {
     }),
     [
       user,
+      emailVerified,
       profile,
       loading,
       authReady,
