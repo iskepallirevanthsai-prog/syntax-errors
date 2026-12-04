@@ -1,5 +1,6 @@
 export * from './busService';
 export * from './driverService';
+export * from './driverPortalService';
 export * from './routeService';
 export * from './studentService';
 export * from './fleetService';
