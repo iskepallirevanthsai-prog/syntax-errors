@@ -17,6 +17,8 @@ export default function StudentManagementSection({ students, buses, routes }) {
   const [form, setForm] = useState({
     name: '',
     rollNumber: '',
+    passengerType: 'student',
+    department: '',
     busId: '',
     stopId: '',
     status: USER_STATUS.ACTIVE,
@@ -54,6 +56,8 @@ export default function StudentManagementSection({ students, buses, routes }) {
     setForm({
       name: student.name || '',
       rollNumber: student.rollNumber || '',
+      passengerType: student.passengerType === 'faculty' ? 'faculty' : 'student',
+      department: student.department || '',
       busId: student.busId || '',
       stopId: student.stopId || '',
       status: student.status || USER_STATUS.ACTIVE,
@@ -128,7 +132,25 @@ export default function StudentManagementSection({ students, buses, routes }) {
                       <td className="px-5 py-3.5 font-bold text-[#0F172A]">
                         {st.rollNumber}
                       </td>
-                      <td className="px-5 py-3.5 font-medium text-slate-700">{st.name}</td>
+                      <td className="px-5 py-3.5">
+                        <p className="font-medium text-slate-700">{st.name}</p>
+                        <div className="mt-0.5 flex items-center gap-1.5">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              st.passengerType === 'faculty'
+                                ? 'bg-purple-50 text-purple-700'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {st.passengerType === 'faculty' ? 'Faculty' : 'Student'}
+                          </span>
+                          {st.department && (
+                            <span className="text-[10px] text-slate-400">
+                              {st.department}
+                            </span>
+                          )}
+                        </div>
+                      </td>
                       <td className="px-5 py-3.5">
                         {bus ? (
                           <span className="inline-flex rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-semibold text-[#2563EB]">
@@ -182,7 +204,7 @@ export default function StudentManagementSection({ students, buses, routes }) {
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Roll Number *
+                {form.passengerType === 'faculty' ? 'Faculty / Staff ID *' : 'Roll Number *'}
               </label>
               <input
                 type="text"
@@ -190,6 +212,36 @@ export default function StudentManagementSection({ students, buses, routes }) {
                 value={form.rollNumber}
                 onChange={(e) => setForm((p) => ({ ...p, rollNumber: e.target.value }))}
                 className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm uppercase focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Designation
+              </label>
+              <select
+                value={form.passengerType}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, passengerType: e.target.value }))
+                }
+                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+              >
+                <option value="student">Student</option>
+                <option value="faculty">Faculty / Professor</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Department
+              </label>
+              <input
+                type="text"
+                value={form.department}
+                onChange={(e) => setForm((p) => ({ ...p, department: e.target.value }))}
+                placeholder="CSE / ECE / MBA"
+                className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
               />
             </div>
           </div>

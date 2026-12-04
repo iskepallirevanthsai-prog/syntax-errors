@@ -22,6 +22,7 @@ import {
 import { saveRoute, toggleRouteStatus } from '../../services/routeService';
 import { ROUTE_STATUS } from '../../utils/constants';
 import { slugifyId } from '../../utils/formatters';
+import { reverseGeocodeLocation } from '../../utils/geocode';
 
 function createEmptyDraft(collegeSettings) {
   return {
@@ -45,6 +46,7 @@ export default function RouteManagementSection({ routes, collegeSettings }) {
     latitude: '',
     longitude: '',
   });
+  const [resolvingStop, setResolvingStop] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const selectedRoute = useMemo(
@@ -72,14 +74,29 @@ export default function RouteManagementSection({ routes, collegeSettings }) {
     setIsEditing(true);
   };
 
-  const handleMapClick = ({ lat, lng }) => {
+  const handleMapClick = async ({ lat, lng }) => {
     if (!isEditing) return;
     setStopDraft((prev) => ({
       ...prev,
       latitude: lat.toFixed(6),
       longitude: lng.toFixed(6),
     }));
-    toast.success('Map coordinates captured for stop.');
+    setResolvingStop(true);
+    const { name: resolvedName } = await reverseGeocodeLocation(lat, lng);
+    setResolvingStop(false);
+    setStopDraft((prev) => ({
+      ...prev,
+      name: resolvedName || prev.name,
+    }));
+    if (resolvedName) {
+      setDraft((prev) => ({
+        ...prev,
+        origin: !prev.origin.trim() && prev.stops.length === 0 ? resolvedName : prev.origin,
+      }));
+      toast.success(`Captured "${resolvedName}" from map.`);
+    } else {
+      toast.success('Map coordinates captured for stop.');
+    }
   };
 
   const handleAddStop = () => {
@@ -199,7 +216,11 @@ export default function RouteManagementSection({ routes, collegeSettings }) {
     stopDraft.longitude !== '' &&
     Number.isFinite(Number(stopDraft.latitude)) &&
     Number.isFinite(Number(stopDraft.longitude))
-      ? { lat: Number(stopDraft.latitude), lng: Number(stopDraft.longitude) }
+      ? {
+          lat: Number(stopDraft.latitude),
+          lng: Number(stopDraft.longitude),
+          label: stopDraft.name || 'Selected Stop Coordinate',
+        }
       : null;
 
   return (
@@ -300,10 +321,17 @@ export default function RouteManagementSection({ routes, collegeSettings }) {
 
                 {/* Add Intermediate Stop Box */}
                 <div className="space-y-2.5 rounded-xl border border-blue-200 bg-blue-50/50 p-3.5">
-                  <p className="flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
-                    <MapPin className="h-3.5 w-3.5 text-[#2563EB]" />
-                    Add Stop (Click map to fill coordinates)
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
+                      <MapPin className="h-3.5 w-3.5 text-[#2563EB]" />
+                      Add Stop (Click map to auto-fill name &amp; coords)
+                    </p>
+                    {resolvingStop && (
+                      <span className="text-[11px] font-medium text-[#2563EB]">
+                        Looking up location...
+                      </span>
+                    )}
+                  </div>
 
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <input

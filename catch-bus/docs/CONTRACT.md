@@ -87,7 +87,9 @@ drivers/{uid}
 
 students/{uid}
   name: string
-  rollNumber: string
+  rollNumber: string                 // Roll number (student) or Faculty/Staff ID (faculty)
+  passengerType?: "student" | "faculty"
+  department?: string | null
   busId: string | null
   stopId: string | null
   status: "active" | "inactive"

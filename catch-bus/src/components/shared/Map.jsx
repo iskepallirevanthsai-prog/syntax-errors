@@ -198,7 +198,9 @@ export default function Map({
             >
               <Popup>
                 <div className="text-xs">
-                  <p className="font-semibold text-[#0F172A]">Selected Coordinate</p>
+                  <p className="font-semibold text-[#0F172A]">
+                    {selectedPoint.label || 'Selected Coordinate'}
+                  </p>
                   <p className="text-slate-600">
                     {selectedPoint.lat.toFixed(5)}, {selectedPoint.lng.toFixed(5)}
                   </p>
