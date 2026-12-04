@@ -220,3 +220,21 @@ export async function updateDriver(uid, driverData, existingDriver, allBuses = [
 
   await update(ref(database), updates);
 }
+
+export async function deleteDriver(driver, allBuses = []) {
+  const database = ensureDb();
+  if (!driver?.uid) throw new Error('Driver UID is required.');
+
+  const updates = {
+    [`drivers/${driver.uid}`]: null,
+    [`users/${driver.uid}`]: null,
+  };
+
+  allBuses.forEach((bus) => {
+    if (bus.driverId === driver.uid) {
+      updates[`buses/${bus.id}/driverId`] = null;
+    }
+  });
+
+  await update(ref(database), updates);
+}

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Hand, XCircle } from 'lucide-react';
+import { CheckCircle2, Hand, Trash2, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button, Card, StatusIndicator } from '../../../components/shared';
 import { TRIP_STATUS, WAITING_STATUS } from '../../../utils/constants';
 import { formatRelativeTime } from '../../../utils/formatters';
 import {
+  deleteMyWaitingStatus,
   subscribeMyWaitingStatus,
   updateMyWaitingStatus,
 } from '../services/studentService';
@@ -70,6 +71,18 @@ export default function WaitingStatus({
     }
   };
 
+  const handleDeleteWaiting = async () => {
+    setUpdating(true);
+    try {
+      await deleteMyWaitingStatus({ busId, uid });
+      toast.success('Waiting check-in cleared.');
+    } catch (err) {
+      toast.error(err?.message || 'Unable to clear waiting record.');
+    } finally {
+      setUpdating(false);
+    }
+  };
+
   return (
     <Card>
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -93,37 +106,61 @@ export default function WaitingStatus({
           </p>
         </div>
 
-        <div className="shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           {isCurrentlyWaiting ? (
-            <Button
-              variant="secondary"
-              onClick={() => handleToggle(false)}
-              loading={updating}
-              className="w-full border-red-200 text-[#DC2626] hover:bg-red-50 sm:w-auto"
-            >
-              <XCircle className="h-4 w-4" />
-              Cancel Waiting
-            </Button>
+            <>
+              <Button
+                variant="secondary"
+                onClick={() => handleToggle(false)}
+                loading={updating}
+                className="w-full border-red-200 text-[#DC2626] hover:bg-red-50 sm:w-auto"
+              >
+                <XCircle className="h-4 w-4" />
+                Cancel Waiting
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={handleDeleteWaiting}
+                disabled={updating}
+                title="Delete waiting check-in"
+              >
+                <Trash2 className="h-4 w-4 text-slate-500 hover:text-[#DC2626]" />
+              </Button>
+            </>
           ) : (
-            <Button
-              variant="success"
-              onClick={() => handleToggle(true)}
-              loading={updating}
-              disabled={!busId || !stopId || isTripFinished}
-              className="w-full sm:w-auto"
-            >
-              {isTripFinished ? (
-                <>
-                  <CheckCircle2 className="h-4 w-4" />
-                  Trip Finished
-                </>
-              ) : (
-                <>
-                  <Hand className="h-4 w-4" />
-                  I Am Waiting
-                </>
+            <>
+              <Button
+                variant="success"
+                onClick={() => handleToggle(true)}
+                loading={updating}
+                disabled={!busId || !stopId || isTripFinished}
+                className="w-full sm:w-auto"
+              >
+                {isTripFinished ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4" />
+                    Trip Finished
+                  </>
+                ) : (
+                  <>
+                    <Hand className="h-4 w-4" />
+                    I Am Waiting
+                  </>
+                )}
+              </Button>
+              {record && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleDeleteWaiting}
+                  disabled={updating}
+                  title="Delete saved waiting status"
+                >
+                  <Trash2 className="h-4 w-4 text-slate-400 hover:text-[#DC2626]" />
+                </Button>
               )}
-            </Button>
+            </>
           )}
         </div>
       </div>

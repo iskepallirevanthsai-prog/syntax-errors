@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import toast from 'react-hot-toast';
 import {
   AlertCircle,
   Bell,
@@ -14,6 +15,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { useStudentBus } from './hooks/useStudentBus';
 import { useLiveBus } from './hooks/useLiveBus';
 import { useNotifications } from './hooks/useNotifications';
+import { clearStudentSelection } from './services/studentService';
 import BusSelection from './components/BusSelection';
 import BusDetails from './components/BusDetails';
 import StudentMap from './components/StudentMap';
@@ -52,12 +54,38 @@ export default function StudentDashboard() {
 
   const { liveBus, freshness } = useLiveBus(assignedBus?.id || null);
 
-  const { notifications, readSet, unreadCount, markAsRead, markAllRead } =
-    useNotifications({
-      uid: user?.uid,
-      busId: assignedBus?.id || null,
-      stopId: assignedStop?.id || null,
-    });
+  const {
+    notifications,
+    readSet,
+    unreadCount,
+    markAsRead,
+    markAllRead,
+    dismissNotification,
+    clearReadNotifications,
+  } = useNotifications({
+    uid: user?.uid,
+    busId: assignedBus?.id || null,
+    stopId: assignedStop?.id || null,
+  });
+
+  const handleClearBusSelection = async () => {
+    if (
+      !window.confirm(
+        'Remove your assigned bus and boarding stop? You can select a new bus anytime.'
+      )
+    ) {
+      return;
+    }
+    try {
+      await clearStudentSelection({
+        uid: user?.uid,
+        busId: assignedBus?.id || null,
+      });
+      toast.success('Bus and boarding stop assignment removed.');
+    } catch (err) {
+      toast.error(err?.message || 'Unable to remove assignment.');
+    }
+  };
 
   if (loading) {
     return (
@@ -307,6 +335,8 @@ export default function StudentDashboard() {
             assignedStopId={assignedStop?.id}
             onMarkAsRead={markAsRead}
             onMarkAllRead={markAllRead}
+            onDismissNotification={dismissNotification}
+            onClearRead={clearReadNotifications}
           />
         )}
 
@@ -319,6 +349,7 @@ export default function StudentDashboard() {
             assignedRoute={assignedRoute}
             assignedStop={assignedStop}
             onChangeSelection={() => setIsChangingSelection(true)}
+            onClearSelection={handleClearBusSelection}
             onLogout={logout}
           />
         )}

@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
-import { History } from 'lucide-react';
-import { Card, EmptyState, StatusIndicator } from '../../components/shared';
+import { History, Trash2 } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { Button, Card, EmptyState, StatusIndicator } from '../../components/shared';
+import { deleteTripRecord } from '../../services/fleetService';
 import { TRIP_STATUS, TRIP_STATUS_LABELS } from '../../utils/constants';
 import { formatDateTime, formatDuration } from '../../utils/formatters';
 
@@ -28,6 +30,16 @@ export default function TripHistorySection({ trips, buses, drivers, routes }) {
       return true;
     });
   }, [trips, busFilter, statusFilter]);
+
+  const handleDeleteTrip = async (trip) => {
+    if (!window.confirm(`Delete trip record ${trip.id}?`)) return;
+    try {
+      await deleteTripRecord(trip.busId, trip.id);
+      toast.success('Trip record deleted.');
+    } catch (err) {
+      toast.error(err?.message || 'Failed to delete trip record.');
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -81,6 +93,7 @@ export default function TripHistorySection({ trips, buses, drivers, routes }) {
                   <th className="px-5 py-3.5 font-semibold">Ended At</th>
                   <th className="px-5 py-3.5 font-semibold">Duration</th>
                   <th className="px-5 py-3.5 font-semibold">Status</th>
+                  <th className="px-5 py-3.5 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -113,6 +126,16 @@ export default function TripHistorySection({ trips, buses, drivers, routes }) {
                       </td>
                       <td className="px-5 py-3.5">
                         <StatusIndicator status={trip.status} />
+                      </td>
+                      <td className="px-5 py-3.5 text-right">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleDeleteTrip(trip)}
+                          title="Delete trip record"
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-[#DC2626]" />
+                        </Button>
                       </td>
                     </tr>
                   );

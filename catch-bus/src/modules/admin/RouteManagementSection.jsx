@@ -20,7 +20,7 @@ import {
   Map,
   StatusIndicator,
 } from '../../components/shared';
-import { saveRoute, toggleRouteStatus } from '../../services/routeService';
+import { deleteRoute, saveRoute, toggleRouteStatus } from '../../services/routeService';
 import { ROUTE_STATUS } from '../../utils/constants';
 import {
   addMinutesToTime,
@@ -42,7 +42,7 @@ function createEmptyDraft(collegeSettings) {
   };
 }
 
-export default function RouteManagementSection({ routes, collegeSettings }) {
+export default function RouteManagementSection({ routes, buses = [], collegeSettings }) {
   const [selectedRouteId, setSelectedRouteId] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(() => createEmptyDraft(collegeSettings));
@@ -237,6 +237,23 @@ export default function RouteManagementSection({ routes, collegeSettings }) {
       toast.success(`Route ${route.name} marked ${next}.`);
     } catch (err) {
       toast.error(err?.message || 'Failed to update route status.');
+    }
+  };
+
+  const handleDeleteRoute = async (route) => {
+    if (
+      !window.confirm(
+        `Delete route "${route.name}"? Any bus assigned to this route will be unlinked.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await deleteRoute(route.id, buses);
+      if (selectedRouteId === route.id) setSelectedRouteId(null);
+      toast.success(`Route "${route.name}" deleted.`);
+    } catch (err) {
+      toast.error(err?.message || 'Failed to delete route.');
     }
   };
 
@@ -592,6 +609,14 @@ export default function RouteManagementSection({ routes, collegeSettings }) {
                               ) : (
                                 <PowerOff className="h-3.5 w-3.5 text-amber-600" />
                               )}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleDeleteRoute(route)}
+                              title="Delete route"
+                            >
+                              <Trash2 className="h-3.5 w-3.5 text-[#DC2626]" />
                             </Button>
                           </div>
                         </div>

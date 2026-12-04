@@ -1,4 +1,4 @@
-import { onValue, push, ref, serverTimestamp, set } from 'firebase/database';
+import { onValue, push, ref, remove, serverTimestamp, set } from 'firebase/database';
 import { db } from '../config/firebase';
 import { NOTIFICATION_TYPE } from '../utils/constants';
 
@@ -82,5 +82,15 @@ export async function publishAnnouncement({
   });
 
   return newNotifRef.key;
+}
+
+export async function deleteAnnouncement({ id, scope, busId }) {
+  const database = ensureDb();
+  if (!id) throw new Error('Notification ID is required.');
+  const path =
+    scope === 'bus' && busId
+      ? `notifications/buses/${busId}/${id}`
+      : `notifications/global/${id}`;
+  await remove(ref(database, path));
 }
 

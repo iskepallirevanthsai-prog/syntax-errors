@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Bell, Bus, CheckCheck, Globe, MapPin } from 'lucide-react';
+import { Bell, Bus, CheckCheck, Globe, MapPin, Trash2 } from 'lucide-react';
 import { Button, Card, EmptyState, StatusIndicator } from '../../../components/shared';
 import { formatDateTime, formatRelativeTime } from '../../../utils/formatters';
 
@@ -11,6 +11,8 @@ export default function NotificationCenter({
   assignedStopId,
   onMarkAsRead,
   onMarkAllRead,
+  onDismissNotification,
+  onClearRead,
 }) {
   const [filter, setFilter] = useState('all'); // 'all' | 'bus' | 'global' | 'stop'
 
@@ -50,12 +52,20 @@ export default function NotificationCenter({
           ))}
         </div>
 
-        {unreadCount > 0 && (
-          <Button size="sm" variant="secondary" onClick={onMarkAllRead}>
-            <CheckCheck className="h-3.5 w-3.5" />
-            Mark All Read ({unreadCount})
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {unreadCount > 0 && (
+            <Button size="sm" variant="secondary" onClick={onMarkAllRead}>
+              <CheckCheck className="h-3.5 w-3.5" />
+              Mark All Read ({unreadCount})
+            </Button>
+          )}
+          {notifications.some((n) => readSet.has(n.id)) && onClearRead && (
+            <Button size="sm" variant="ghost" onClick={onClearRead}>
+              <Trash2 className="h-3.5 w-3.5 text-slate-500" />
+              Clear Read
+            </Button>
+          )}
+        </div>
       </div>
 
       <Card>
@@ -104,12 +114,27 @@ export default function NotificationCenter({
                         </span>
                       )}
                     </div>
-                    <span
-                      className="text-[11px] text-slate-400"
-                      title={formatDateTime(item.timestamp)}
-                    >
-                      {formatRelativeTime(item.timestamp)}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="text-[11px] text-slate-400"
+                        title={formatDateTime(item.timestamp)}
+                      >
+                        {formatRelativeTime(item.timestamp)}
+                      </span>
+                      {onDismissNotification && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDismissNotification(item.id);
+                          }}
+                          title="Delete from my inbox"
+                          className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-[#DC2626]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <h4 className="mt-2 text-sm font-bold text-[#0F172A]">

@@ -40,3 +40,19 @@ export async function updateStudentAssignment(uid, data) {
   await update(ref(database), updates);
 }
 
+export async function deleteStudent(student) {
+  const database = ensureDb();
+  if (!student?.uid) throw new Error('Student UID is required.');
+
+  const updates = {
+    [`students/${student.uid}`]: null,
+    [`users/${student.uid}`]: null,
+  };
+
+  if (student.busId) {
+    updates[`waitingStatus/${student.busId}/${student.uid}`] = null;
+  }
+
+  await update(ref(database), updates);
+}
+

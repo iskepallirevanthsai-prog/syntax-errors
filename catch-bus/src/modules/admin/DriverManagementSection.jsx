@@ -6,6 +6,7 @@ import {
   Phone,
   Search,
   ShieldCheck,
+  Trash2,
   UserCheck,
   UserPlus,
 } from 'lucide-react';
@@ -20,6 +21,7 @@ import {
 import {
   authorizeUserAsDriver,
   createDriverWithId,
+  deleteDriver,
   updateDriver,
 } from '../../services/driverService';
 import { BUS_STATUS, ROLES, USER_STATUS } from '../../utils/constants';
@@ -180,6 +182,22 @@ export default function DriverManagementSection({ drivers, users, buses }) {
     }
   };
 
+  const handleDeleteDriver = async (driver) => {
+    if (
+      !window.confirm(
+        `Delete driver "${driver.name}"? Their bus assignment and profile record will be removed.`
+      )
+    ) {
+      return;
+    }
+    try {
+      await deleteDriver(driver, buses);
+      toast.success(`Driver ${driver.name} removed.`);
+    } catch (err) {
+      toast.error(err?.message || 'Failed to delete driver.');
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -287,10 +305,20 @@ export default function DriverManagementSection({ drivers, users, buses }) {
                         <StatusIndicator status={driver.status} />
                       </td>
                       <td className="px-5 py-3.5 text-right">
-                        <Button size="sm" variant="ghost" onClick={() => openEdit(driver)}>
-                          <Edit2 className="h-3.5 w-3.5" />
-                          Manage
-                        </Button>
+                        <div className="inline-flex items-center gap-1">
+                          <Button size="sm" variant="ghost" onClick={() => openEdit(driver)}>
+                            <Edit2 className="h-3.5 w-3.5" />
+                            Manage
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleDeleteDriver(driver)}
+                            title="Delete driver"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-[#DC2626]" />
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   );

@@ -1,4 +1,4 @@
-import { onValue, push, ref, remove, update } from 'firebase/database';
+import { onValue, push, ref, update } from 'firebase/database';
 import { db } from '../config/firebase';
 import { BUS_STATUS } from '../utils/constants';
 
@@ -146,11 +146,14 @@ export async function reactivateBus(busId) {
 
 export async function deleteBus(bus) {
   const database = ensureDb();
+  const updates = {
+    [`buses/${bus.id}`]: null,
+    [`liveBuses/${bus.id}`]: null,
+    [`waitingStatus/${bus.id}`]: null,
+  };
   if (bus.driverId) {
-    await update(ref(database), {
-      [`drivers/${bus.driverId}/assignedBusId`]: null,
-    });
+    updates[`drivers/${bus.driverId}/assignedBusId`] = null;
   }
-  await remove(ref(database, `buses/${bus.id}`));
+  await update(ref(database), updates);
 }
 

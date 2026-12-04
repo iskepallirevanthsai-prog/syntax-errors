@@ -75,7 +75,7 @@
       "global": {
         ".read": "auth != null && (auth.token.email_verified === true || (root.child('users').child(auth.uid).child('role').val() === 'driver' && root.child('users').child(auth.uid).child('authType').val() === 'driver_id')) && root.child('users').child(auth.uid).child('status').val() === 'active'",
         "$notificationId": {
-          ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin' && newData.child('senderId').val() === auth.uid",
+          ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin' && (!newData.exists() || newData.child('senderId').val() === auth.uid)",
           ".validate": "newData.hasChildren(['senderId', 'senderRole', 'title', 'message', 'type', 'timestamp'])"
         }
       },
@@ -84,7 +84,7 @@
         "$busId": {
           ".read": "auth != null && (auth.token.email_verified === true || (root.child('users').child(auth.uid).child('role').val() === 'driver' && root.child('users').child(auth.uid).child('authType').val() === 'driver_id')) && root.child('users').child(auth.uid).child('status').val() === 'active'",
           "$notificationId": {
-            ".write": "auth != null && root.child('users').child(auth.uid).child('status').val() === 'active' && newData.child('senderId').val() === auth.uid && ((auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin') || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
+            ".write": "auth != null && root.child('users').child(auth.uid).child('status').val() === 'active' && (!newData.exists() || newData.child('senderId').val() === auth.uid) && ((auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin') || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
             ".validate": "newData.hasChildren(['senderId', 'senderRole', 'title', 'message', 'type', 'timestamp'])"
           }
         }

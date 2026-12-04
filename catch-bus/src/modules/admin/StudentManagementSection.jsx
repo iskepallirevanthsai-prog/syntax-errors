@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Edit2, Search, Shield, Users } from 'lucide-react';
+import { Edit2, Search, Shield, Trash2, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
   Button,
@@ -8,7 +8,7 @@ import {
   Modal,
   StatusIndicator,
 } from '../../components/shared';
-import { updateStudentAssignment } from '../../services/studentService';
+import { deleteStudent, updateStudentAssignment } from '../../services/studentService';
 import { USER_STATUS } from '../../utils/constants';
 
 export default function StudentManagementSection({ students, buses, routes }) {
@@ -76,6 +76,22 @@ export default function StudentManagementSection({ students, buses, routes }) {
       toast.error(err?.message || 'Unable to update student.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteStudent = async (student) => {
+    if (
+      !window.confirm(
+        `Remove commuter "${student.name}" (${student.rollNumber}) from Catch Bus records?`
+      )
+    ) {
+      return;
+    }
+    try {
+      await deleteStudent(student);
+      toast.success(`${student.name} removed.`);
+    } catch (err) {
+      toast.error(err?.message || 'Failed to delete student.');
     }
   };
 
@@ -167,10 +183,20 @@ export default function StudentManagementSection({ students, buses, routes }) {
                         <StatusIndicator status={st.status} />
                       </td>
                       <td className="px-5 py-3.5 text-right">
-                        <Button size="sm" variant="ghost" onClick={() => openEdit(st)}>
-                          <Edit2 className="h-3.5 w-3.5" />
-                          Assign / Edit
-                        </Button>
+                        <div className="inline-flex items-center gap-1">
+                          <Button size="sm" variant="ghost" onClick={() => openEdit(st)}>
+                            <Edit2 className="h-3.5 w-3.5" />
+                            Assign / Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleDeleteStudent(st)}
+                            title="Delete commuter"
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-[#DC2626]" />
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   );

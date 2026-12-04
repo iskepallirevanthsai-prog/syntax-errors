@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Globe, Bus, Megaphone, Send } from 'lucide-react';
+import { Globe, Bus, Megaphone, Send, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
   Button,
@@ -8,7 +8,10 @@ import {
   StatusIndicator,
 } from '../../components/shared';
 import { useAuth } from '../../hooks/useAuth';
-import { publishAnnouncement } from '../../services/notificationService';
+import {
+  deleteAnnouncement,
+  publishAnnouncement,
+} from '../../services/notificationService';
 import {
   NOTIFICATION_TYPE,
   NOTIFICATION_TYPE_LABELS,
@@ -56,6 +59,16 @@ export default function AnnouncementsSection({ buses, notifications }) {
       toast.error(err?.message || 'Unable to publish announcement.');
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleDelete = async (item) => {
+    if (!window.confirm(`Delete announcement "${item.title}"?`)) return;
+    try {
+      await deleteAnnouncement(item);
+      toast.success('Announcement deleted.');
+    } catch (err) {
+      toast.error(err?.message || 'Unable to delete announcement.');
     }
   };
 
@@ -216,9 +229,19 @@ export default function AnnouncementsSection({ buses, notifications }) {
                         )}
                       </span>
                     </div>
-                    <span className="text-[11px] text-slate-400">
-                      {formatDateTime(item.timestamp)}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] text-slate-400">
+                        {formatDateTime(item.timestamp)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(item)}
+                        title="Delete announcement"
+                        className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-[#DC2626]"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
 
                   <h4 className="mt-2.5 text-sm font-bold text-[#0F172A]">

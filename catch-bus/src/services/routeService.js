@@ -68,3 +68,16 @@ export async function toggleRouteStatus(routeId, status) {
   });
 }
 
+export async function deleteRoute(routeId, allBuses = []) {
+  const database = ensureDb();
+  const updates = {
+    [`routes/${routeId}`]: null,
+  };
+  allBuses.forEach((bus) => {
+    if (bus.routeId === routeId) {
+      updates[`buses/${bus.id}/routeId`] = null;
+    }
+  });
+  await update(ref(database), updates);
+}
+

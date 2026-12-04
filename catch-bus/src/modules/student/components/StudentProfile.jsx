@@ -9,6 +9,7 @@ import {
   MapPin,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   User,
 } from 'lucide-react';
 import { Button, Card, StatusIndicator } from '../../../components/shared';
@@ -21,6 +22,7 @@ export default function StudentProfile({
   assignedRoute,
   assignedStop,
   onChangeSelection,
+  onClearSelection,
   onLogout,
 }) {
   const isFaculty = studentRecord?.passengerType === 'faculty';
@@ -134,6 +136,16 @@ export default function StudentProfile({
               <RefreshCw className="h-4 w-4" />
               Change Bus &amp; Stop
             </Button>
+            {onClearSelection && (
+              <Button
+                variant="secondary"
+                onClick={onClearSelection}
+                className="flex-1 border-amber-200 text-amber-800 hover:bg-amber-50"
+              >
+                <Trash2 className="h-4 w-4" />
+                Remove Bus Assignment
+              </Button>
+            )}
             <Button
               variant="secondary"
               onClick={onLogout}

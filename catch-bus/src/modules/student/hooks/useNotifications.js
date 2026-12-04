@@ -9,10 +9,14 @@ function getStorageKey(uid) {
   return `catch_bus_read_notifs_${uid}`;
 }
 
-function loadReadIds(uid) {
-  if (!uid) return [];
+function getDismissedKey(uid) {
+  return `catch_bus_dismissed_notifs_${uid}`;
+}
+
+function loadIdList(key) {
+  if (!key) return [];
   try {
-    const raw = localStorage.getItem(getStorageKey(uid));
+    const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : [];
   } catch {
     return [];
@@ -22,14 +26,20 @@ function loadReadIds(uid) {
 export function useNotifications({ uid, busId, stopId }) {
   const [globalItems, setGlobalItems] = useState([]);
   const [busItems, setBusItems] = useState([]);
-  const [readIds, setReadIds] = useState(() => loadReadIds(uid));
+  const [readIds, setReadIds] = useState(() =>
+    uid ? loadIdList(getStorageKey(uid)) : []
+  );
+  const [dismissedIds, setDismissedIds] = useState(() =>
+    uid ? loadIdList(getDismissedKey(uid)) : []
+  );
 
   const seenIdsRef = useRef(new Set());
   const globalHydratedRef = useRef(false);
   const busHydratedRef = useRef(false);
 
   useEffect(() => {
-    setReadIds(loadReadIds(uid));
+    setReadIds(uid ? loadIdList(getStorageKey(uid)) : []);
+    setDismissedIds(uid ? loadIdList(getDismissedKey(uid)) : []);
     seenIdsRef.current = new Set();
     globalHydratedRef.current = false;
     busHydratedRef.current = false;
@@ -86,8 +96,11 @@ export function useNotifications({ uid, busId, stopId }) {
     return () => unsub();
   }, [uid, busId, stopId, notifyNewItems]);
 
+  const dismissedSet = useMemo(() => new Set(dismissedIds), [dismissedIds]);
+
   const notifications = useMemo(() => {
     const combined = [...globalItems, ...busItems].filter((item) => {
+      if (dismissedSet.has(item.id)) return false;
       // Filter out stop-specific notifications addressed solely to other stops
       if (item.stopId && stopId && item.stopId !== stopId) {
         return false;
@@ -96,7 +109,7 @@ export function useNotifications({ uid, busId, stopId }) {
     });
     combined.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
     return combined;
-  }, [globalItems, busItems, stopId]);
+  }, [globalItems, busItems, stopId, dismissedSet]);
 
   const readSet = useMemo(() => new Set(readIds), [readIds]);
 
@@ -133,12 +146,46 @@ export function useNotifications({ uid, busId, stopId }) {
     }
   }, [uid, notifications]);
 
+  const dismissNotification = useCallback(
+    (notificationId) => {
+      if (!uid || !notificationId) return;
+      setDismissedIds((prev) => {
+        if (prev.includes(notificationId)) return prev;
+        const next = [...prev, notificationId].slice(-300);
+        try {
+          localStorage.setItem(getDismissedKey(uid), JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    [uid]
+  );
+
+  const clearReadNotifications = useCallback(() => {
+    if (!uid) return;
+    const readInFeed = notifications.filter((n) => readSet.has(n.id)).map((n) => n.id);
+    if (readInFeed.length === 0) return;
+    setDismissedIds((prev) => {
+      const merged = Array.from(new Set([...prev, ...readInFeed])).slice(-300);
+      try {
+        localStorage.setItem(getDismissedKey(uid), JSON.stringify(merged));
+      } catch {
+        // ignore
+      }
+      return merged;
+    });
+  }, [uid, notifications, readSet]);
+
   return {
     notifications,
     readSet,
     unreadCount,
     markAsRead,
     markAllRead,
+    dismissNotification,
+    clearReadNotifications,
   };
 }
 

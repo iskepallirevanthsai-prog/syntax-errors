@@ -1,4 +1,4 @@
-import { onValue, ref, serverTimestamp, set, update } from 'firebase/database';
+import { onValue, ref, remove, serverTimestamp, set, update } from 'firebase/database';
 import { db } from '../../../config/firebase';
 import {
   BUS_STATUS,
@@ -180,5 +180,24 @@ export async function updateMyWaitingStatus({
     status: isWaiting ? WAITING_STATUS.WAITING : WAITING_STATUS.CANCELLED,
     updatedAt: serverTimestamp(),
   });
+}
+
+export async function deleteMyWaitingStatus({ busId, uid }) {
+  const database = ensureDb();
+  if (!busId || !uid) return;
+  await remove(ref(database, `waitingStatus/${busId}/${uid}`));
+}
+
+export async function clearStudentSelection({ uid, busId = null }) {
+  const database = ensureDb();
+  if (!uid) throw new Error('Authenticated UID is required.');
+  const updates = {
+    [`students/${uid}/busId`]: null,
+    [`students/${uid}/stopId`]: null,
+  };
+  if (busId) {
+    updates[`waitingStatus/${busId}/${uid}`] = null;
+  }
+  await update(ref(database), updates);
 }
 

@@ -1,4 +1,4 @@
-import { onValue, ref } from 'firebase/database';
+import { onValue, ref, remove } from 'firebase/database';
 import { db } from '../config/firebase';
 
 function ensureDb() {
@@ -50,5 +50,11 @@ export function subscribeWaitingStatus(callback, onError) {
     },
     onError
   );
+}
+
+export async function deleteTripRecord(busId, tripId) {
+  const database = ensureDb();
+  if (!busId || !tripId) throw new Error('Bus ID and Trip ID are required.');
+  await remove(ref(database, `trips/${busId}/${tripId}`));
 }
 

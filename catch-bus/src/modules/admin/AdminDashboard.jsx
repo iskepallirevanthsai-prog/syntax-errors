@@ -92,6 +92,7 @@ export default function AdminDashboard() {
       {activeTab === 'routes' && (
         <RouteManagementSection
           routes={routes}
+          buses={buses}
           collegeSettings={collegeSettings}
         />
       )}

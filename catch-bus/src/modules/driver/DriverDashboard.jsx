@@ -12,6 +12,7 @@ import {
   Radio,
   Send,
   Square,
+  Trash2,
   Users,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -25,6 +26,9 @@ import {
 } from '../../components/shared';
 import { useAuth } from '../../hooks/useAuth';
 import {
+  clearLiveBusTelemetry,
+  deleteDriverBusAlert,
+  deleteDriverTrip,
   sendDriverBusAlert,
   startBusTrip,
   subscribeBusById,
@@ -330,6 +334,36 @@ export default function DriverDashboard() {
     }
   };
 
+  const handleDeleteAlert = async (alertId) => {
+    if (!assignedBusId || !window.confirm('Delete this bus alert?')) return;
+    try {
+      await deleteDriverBusAlert(assignedBusId, alertId);
+      toast.success('Bus alert deleted.');
+    } catch (err) {
+      toast.error(err?.message || 'Unable to delete alert.');
+    }
+  };
+
+  const handleDeleteTrip = async (tripId) => {
+    if (!assignedBusId || !window.confirm('Delete this completed trip log?')) return;
+    try {
+      await deleteDriverTrip(assignedBusId, tripId);
+      toast.success('Trip log deleted.');
+    } catch (err) {
+      toast.error(err?.message || 'Unable to delete trip log.');
+    }
+  };
+
+  const handleClearLivePin = async () => {
+    if (!assignedBusId) return;
+    try {
+      await clearLiveBusTelemetry(assignedBusId);
+      toast.success('Cleared last live GPS marker.');
+    } catch (err) {
+      toast.error(err?.message || 'Unable to clear live telemetry.');
+    }
+  };
+
   const mapPolylines = useMemo(() => {
     if (routeWaypoints.length < 2) return [];
     return [
@@ -516,15 +550,28 @@ export default function DriverDashboard() {
                     </div>
 
                     {!isTripActive ? (
-                      <Button
-                        onClick={handleStartTrip}
-                        loading={busyAction}
-                        className="w-full"
-                        size="lg"
-                      >
-                        <Play className="h-4 w-4" />
-                        Start Trip
-                      </Button>
+                      <div className="space-y-2">
+                        <Button
+                          onClick={handleStartTrip}
+                          loading={busyAction}
+                          className="w-full"
+                          size="lg"
+                        >
+                          <Play className="h-4 w-4" />
+                          Start Trip
+                        </Button>
+                        {liveBus && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={handleClearLivePin}
+                            className="w-full text-slate-500 hover:text-[#DC2626]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Clear Last GPS Marker
+                          </Button>
+                        )}
+                      </div>
                     ) : (
                       <div className="space-y-2.5">
                         <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-medium text-emerald-900">
@@ -632,16 +679,26 @@ export default function DriverDashboard() {
                       <p className="text-[11px] font-semibold text-slate-500">
                         Recent Bus Alerts
                       </p>
-                      {busAlerts.slice(0, 3).map((a) => (
+                      {busAlerts.slice(0, 4).map((a) => (
                         <div
                           key={a.id}
                           className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-[#0F172A]">{a.title}</span>
-                            <span className="text-[10px] text-slate-400">
-                              {formatRelativeTime(a.timestamp)}
-                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] text-slate-400">
+                                {formatRelativeTime(a.timestamp)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteAlert(a.id)}
+                                title="Delete alert"
+                                className="rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-[#DC2626]"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </div>
                           </div>
                           <p className="mt-0.5 text-[11px]">{a.message}</p>
                         </div>
@@ -649,6 +706,44 @@ export default function DriverDashboard() {
                     </div>
                   )}
                 </Card>
+
+                {/* Driver Recent Trips with Delete for Finished Trips */}
+                {trips.length > 0 && (
+                  <Card title={`Recent Trips (${trips.length})`}>
+                    <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
+                      {trips.slice(0, 6).map((trip) => {
+                        const canDelete =
+                          trip.status === TRIP_STATUS.COMPLETED ||
+                          trip.status === TRIP_STATUS.CANCELLED;
+                        return (
+                          <div
+                            key={trip.id}
+                            className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <StatusIndicator status={trip.status} />
+                                <span className="text-[11px] text-slate-400">
+                                  {formatRelativeTime(trip.startedAt)}
+                                </span>
+                              </div>
+                            </div>
+                            {canDelete && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteTrip(trip.id)}
+                                title="Delete trip record"
+                                className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-[#DC2626]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </Card>
+                )}
               </div>
 
               {/* Right Map & Stops */}

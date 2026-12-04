@@ -1,4 +1,4 @@
-import { onValue, push, ref, serverTimestamp, set, update } from 'firebase/database';
+import { onValue, push, ref, remove, serverTimestamp, set, update } from 'firebase/database';
 import { db } from '../config/firebase';
 import {
   DEFAULT_COLLEGE_SETTINGS,
@@ -212,5 +212,23 @@ export async function sendDriverBusAlert({
     tripId: tripId || null,
     timestamp: serverTimestamp(),
   });
+}
+
+export async function deleteDriverBusAlert(busId, alertId) {
+  const database = ensureDb();
+  if (!busId || !alertId) throw new Error('Bus ID and Alert ID are required.');
+  await remove(ref(database, `notifications/buses/${busId}/${alertId}`));
+}
+
+export async function deleteDriverTrip(busId, tripId) {
+  const database = ensureDb();
+  if (!busId || !tripId) throw new Error('Bus ID and Trip ID are required.');
+  await remove(ref(database, `trips/${busId}/${tripId}`));
+}
+
+export async function clearLiveBusTelemetry(busId) {
+  const database = ensureDb();
+  if (!busId) throw new Error('Bus ID is required.');
+  await remove(ref(database, `liveBuses/${busId}`));
 }
 
