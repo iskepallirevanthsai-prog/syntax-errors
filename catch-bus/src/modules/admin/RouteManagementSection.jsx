@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Clock,
   Edit2,
   Info,
   MapPin,
@@ -21,7 +22,12 @@ import {
 } from '../../components/shared';
 import { saveRoute, toggleRouteStatus } from '../../services/routeService';
 import { ROUTE_STATUS } from '../../utils/constants';
-import { slugifyId } from '../../utils/formatters';
+import {
+  addMinutesToTime,
+  computeStopTimesFromOrigin,
+  estimateHopMinutes,
+  slugifyId,
+} from '../../utils/formatters';
 import { reverseGeocodeLocation } from '../../utils/geocode';
 
 function createEmptyDraft(collegeSettings) {
@@ -76,10 +82,28 @@ export default function RouteManagementSection({ routes, collegeSettings }) {
 
   const handleMapClick = async ({ lat, lng }) => {
     if (!isEditing) return;
+
+    // Auto-calculate estimated pickup time from origin / previous stop
+    let suggestedTime = draft.departureTime || '07:15';
+    if (draft.stops.length > 0) {
+      const lastStop = draft.stops[draft.stops.length - 1];
+      const hopMins = estimateHopMinutes(
+        Number(lastStop.latitude),
+        Number(lastStop.longitude),
+        lat,
+        lng
+      );
+      suggestedTime = addMinutesToTime(
+        lastStop.scheduledTime || draft.departureTime || '07:15',
+        hopMins
+      );
+    }
+
     setStopDraft((prev) => ({
       ...prev,
       latitude: lat.toFixed(6),
       longitude: lng.toFixed(6),
+      scheduledTime: suggestedTime,
     }));
     setResolvingStop(true);
     const { name: resolvedName } = await reverseGeocodeLocation(lat, lng);
@@ -93,9 +117,9 @@ export default function RouteManagementSection({ routes, collegeSettings }) {
         ...prev,
         origin: !prev.origin.trim() && prev.stops.length === 0 ? resolvedName : prev.origin,
       }));
-      toast.success(`Captured "${resolvedName}" from map.`);
+      toast.success(`Captured "${resolvedName}" (${suggestedTime} est.)`);
     } else {
-      toast.success('Map coordinates captured for stop.');
+      toast.success(`Map coordinates captured (${suggestedTime} est.)`);
     }
   };
 
@@ -111,20 +135,41 @@ export default function RouteManagementSection({ routes, collegeSettings }) {
       return;
     }
 
+    let computedTime = stopDraft.scheduledTime;
+    if (!computedTime) {
+      if (draft.stops.length === 0) {
+        computedTime = draft.departureTime || '07:15';
+      } else {
+        const last = draft.stops[draft.stops.length - 1];
+        computedTime = addMinutesToTime(
+          last.scheduledTime || draft.departureTime || '07:15',
+          estimateHopMinutes(Number(last.latitude), Number(last.longitude), lat, lng)
+        );
+      }
+    }
+
     const newStop = {
       id: slugifyId('stop', stopDraft.name),
       name: stopDraft.name.trim(),
       latitude: lat,
       longitude: lng,
-      scheduledTime: stopDraft.scheduledTime || '07:30',
+      scheduledTime: computedTime,
       order: draft.stops.length + 1,
     };
 
+    const nextStops = [...draft.stops, newStop];
+    const nextPreviewTime = addMinutesToTime(computedTime, 5);
+
     setDraft((prev) => ({
       ...prev,
-      stops: [...prev.stops, newStop],
+      stops: nextStops,
     }));
-    setStopDraft({ name: '', scheduledTime: '07:40', latitude: '', longitude: '' });
+    setStopDraft({
+      name: '',
+      scheduledTime: nextPreviewTime,
+      latitude: '',
+      longitude: '',
+    });
   };
 
   const moveStop = (index, direction) => {
@@ -135,7 +180,7 @@ export default function RouteManagementSection({ routes, collegeSettings }) {
       [copy[index], copy[nextIndex]] = [copy[nextIndex], copy[index]];
       return {
         ...prev,
-        stops: copy.map((s, idx) => ({ ...s, order: idx + 1 })),
+        stops: computeStopTimesFromOrigin(prev.departureTime, copy),
       };
     });
   };
@@ -143,10 +188,19 @@ export default function RouteManagementSection({ routes, collegeSettings }) {
   const removeStop = (index) => {
     setDraft((prev) => ({
       ...prev,
-      stops: prev.stops
-        .filter((_, idx) => idx !== index)
-        .map((s, idx) => ({ ...s, order: idx + 1 })),
+      stops: computeStopTimesFromOrigin(
+        prev.departureTime,
+        prev.stops.filter((_, idx) => idx !== index)
+      ),
     }));
+  };
+
+  const handleRecalculateTimes = () => {
+    setDraft((prev) => ({
+      ...prev,
+      stops: computeStopTimesFromOrigin(prev.departureTime, prev.stops),
+    }));
+    toast.success('Stop pickup times recalculated from origin departure.');
   };
 
   const handleSaveRoute = async (e) => {
@@ -299,9 +353,14 @@ export default function RouteManagementSection({ routes, collegeSettings }) {
                       type="time"
                       required
                       value={draft.departureTime}
-                      onChange={(e) =>
-                        setDraft((p) => ({ ...p, departureTime: e.target.value }))
-                      }
+                      onChange={(e) => {
+                        const nextDep = e.target.value;
+                        setDraft((p) => ({
+                          ...p,
+                          departureTime: nextDep,
+                          stops: computeStopTimesFromOrigin(nextDep, p.stops),
+                        }));
+                      }}
                       className="h-9 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
                     />
                   </div>
@@ -390,9 +449,21 @@ export default function RouteManagementSection({ routes, collegeSettings }) {
 
                 {/* Ordered Stop Sequence */}
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-slate-700">
-                    Ordered Stops ({draft.stops.length})
-                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-slate-700">
+                      Ordered Stops ({draft.stops.length})
+                    </p>
+                    {draft.stops.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleRecalculateTimes}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] hover:underline"
+                      >
+                        <Clock className="h-3 w-3" />
+                        Auto-calculate from {draft.departureTime}
+                      </button>
+                    )}
+                  </div>
                   {draft.stops.length === 0 ? (
                     <p className="rounded-lg border border-dashed border-slate-300 p-3 text-center text-xs text-slate-400">
                       No stops added yet. Click the map to place your first stop.

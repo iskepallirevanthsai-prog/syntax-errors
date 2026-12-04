@@ -99,3 +99,56 @@ export function slugifyId(prefix, label = '') {
   return clean ? `${prefix}_${clean}_${rand}` : `${prefix}_${Date.now()}_${rand}`;
 }
 
+/**
+ * Add minutes to a 24h "HH:mm" string, wrapping cleanly across midnight.
+ */
+export function addMinutesToTime(hhmm = '07:15', minutesToAdd = 0) {
+  const [hRaw, mRaw] = String(hhmm || '07:15').split(':');
+  const h = Number.isFinite(Number(hRaw)) ? Number(hRaw) : 7;
+  const m = Number.isFinite(Number(mRaw)) ? Number(mRaw) : 15;
+  const total = ((h * 60 + m + Math.round(minutesToAdd)) % 1440 + 1440) % 1440;
+  const nextH = String(Math.floor(total / 60)).padStart(2, '0');
+  const nextM = String(total % 60).padStart(2, '0');
+  return `${nextH}:${nextM}`;
+}
+
+/**
+ * Estimate travel minutes between two coordinates for a college bus (~28 km/h avg + 1.25x road factor + 2m stop dwell).
+ */
+export function estimateHopMinutes(lat1, lon1, lat2, lon2) {
+  const distKm = calculateDistanceKm(lat1, lon1, lat2, lon2);
+  if (!Number.isFinite(distKm)) return 5;
+  return Math.max(2, Math.round(((distKm * 1.25) / 28) * 60) + 2);
+}
+
+/**
+ * Recalculate scheduledTime for an ordered list of stops starting from origin departureTime.
+ */
+export function computeStopTimesFromOrigin(departureTime = '07:15', stops = []) {
+  if (!Array.isArray(stops) || stops.length === 0) return [];
+  let runningTime = departureTime || '07:15';
+
+  return stops.map((stop, idx) => {
+    if (idx === 0) {
+      return {
+        ...stop,
+        order: 1,
+        scheduledTime: runningTime,
+      };
+    }
+    const prev = stops[idx - 1];
+    const hopMins = estimateHopMinutes(
+      Number(prev.latitude),
+      Number(prev.longitude),
+      Number(stop.latitude),
+      Number(stop.longitude)
+    );
+    runningTime = addMinutesToTime(runningTime, hopMins);
+    return {
+      ...stop,
+      order: idx + 1,
+      scheduledTime: runningTime,
+    };
+  });
+}
+
