@@ -106,7 +106,7 @@ export default function StudentDashboard() {
               </div>
               <div>
                 <p className="text-sm font-bold text-[#0F172A]">Catch Bus</p>
-                <p className="text-[11px] text-slate-500">Student Onboarding</p>
+                <p className="text-[11px] text-slate-500">Commuter Bus Selection</p>
               </div>
             </div>
             <Button variant="ghost" size="sm" onClick={logout}>
@@ -116,10 +116,21 @@ export default function StudentDashboard() {
           </div>
         </header>
 
+        {error && (
+          <div className="mx-auto mt-4 max-w-3xl px-4">
+            <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-[#DC2626]">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          </div>
+        )}
+
         <BusSelection
           uid={user?.uid}
           initialName={studentRecord?.name || profile?.name || ''}
           initialRollNumber={studentRecord?.rollNumber || ''}
+          initialPassengerType={studentRecord?.passengerType || 'student'}
+          initialDepartment={studentRecord?.department || ''}
           initialBusId={studentRecord?.busId || ''}
           initialStopId={studentRecord?.stopId || ''}
           existingStatus={studentRecord?.status}
@@ -150,9 +161,16 @@ export default function StudentDashboard() {
               <Bus className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-sm font-bold text-[#0F172A] sm:text-base">
-                Hi, {firstName}
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-sm font-bold text-[#0F172A] sm:text-base">
+                  Hi, {firstName}
+                </h1>
+                {studentRecord?.passengerType === 'faculty' && (
+                  <span className="rounded-full bg-purple-50 px-2 py-0.5 text-[10px] font-semibold text-purple-700">
+                    Faculty
+                  </span>
+                )}
+              </div>
               <p className="text-[11px] text-slate-500">
                 Bus {assignedBus?.busNumber} • {assignedStop?.name}
               </p>

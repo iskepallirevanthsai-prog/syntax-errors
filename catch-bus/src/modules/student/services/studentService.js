@@ -119,6 +119,8 @@ export async function saveStudentSelection({
   uid,
   name,
   rollNumber,
+  passengerType = 'student',
+  department = '',
   busId,
   stopId,
   existingStatus = USER_STATUS.ACTIVE,
@@ -126,12 +128,15 @@ export async function saveStudentSelection({
   routes = [],
 }) {
   const database = ensureDb();
-  if (!uid) throw new Error('Authenticated student UID is required.');
+  if (!uid) throw new Error('Authenticated UID is required.');
 
   const cleanName = String(name || '').trim();
   const cleanRoll = String(rollNumber || '').trim().toUpperCase();
+  const cleanType = passengerType === 'faculty' ? 'faculty' : 'student';
+  const cleanDept = String(department || '').trim();
+
   if (!cleanName || !cleanRoll) {
-    throw new Error('Student name and roll number are required.');
+    throw new Error('Name and ID / Roll Number are required.');
   }
 
   const targetBus = buses.find((b) => b.id === busId && b.status === BUS_STATUS.ACTIVE);
@@ -148,6 +153,8 @@ export async function saveStudentSelection({
   await update(ref(database), {
     [`students/${uid}/name`]: cleanName,
     [`students/${uid}/rollNumber`]: cleanRoll,
+    [`students/${uid}/passengerType`]: cleanType,
+    [`students/${uid}/department`]: cleanDept || null,
     [`students/${uid}/busId`]: targetBus.id,
     [`students/${uid}/stopId`]: validStop.id,
     [`students/${uid}/status`]: existingStatus || USER_STATUS.ACTIVE,

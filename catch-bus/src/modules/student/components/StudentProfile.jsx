@@ -1,4 +1,16 @@
-import { Bus, Hash, LogOut, Mail, MapPin, RefreshCw, ShieldCheck, User } from 'lucide-react';
+import {
+  Briefcase,
+  Building2,
+  Bus,
+  GraduationCap,
+  Hash,
+  LogOut,
+  Mail,
+  MapPin,
+  RefreshCw,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
 import { Button, Card, StatusIndicator } from '../../../components/shared';
 
 export default function StudentProfile({
@@ -11,24 +23,40 @@ export default function StudentProfile({
   onChangeSelection,
   onLogout,
 }) {
+  const isFaculty = studentRecord?.passengerType === 'faculty';
+
   return (
     <div className="space-y-4">
-      <Card title="Student Profile" subtitle="Account & assigned transportation details">
+      <Card
+        title={isFaculty ? 'Faculty / Professor Profile' : 'Student Profile'}
+        subtitle="Account & assigned transportation details"
+      >
         <div className="space-y-4">
           <div className="flex items-center gap-4 border-b border-slate-100 pb-4">
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#2563EB] text-lg font-bold text-white">
-              {(studentRecord?.name || profile?.name || 'S').slice(0, 2).toUpperCase()}
+              {(studentRecord?.name || profile?.name || 'C').slice(0, 2).toUpperCase()}
             </div>
             <div>
               <h3 className="text-base font-bold text-[#0F172A]">
-                {studentRecord?.name || profile?.name || 'Student'}
+                {studentRecord?.name || profile?.name || 'Commuter'}
               </h3>
               <p className="text-xs text-slate-500">{user?.email}</p>
-              <div className="mt-1.5 flex items-center gap-2">
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
                 <StatusIndicator status={studentRecord?.status || profile?.status || 'active'} />
+                <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-[#2563EB]">
+                  {isFaculty ? (
+                    <>
+                      <Briefcase className="h-3 w-3" /> Faculty / Professor
+                    </>
+                  ) : (
+                    <>
+                      <GraduationCap className="h-3 w-3" /> Student
+                    </>
+                  )}
+                </span>
                 <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
                   <ShieldCheck className="h-3 w-3 text-[#2563EB]" />
-                  Role: {profile?.role || 'student'}
+                  Access: {profile?.role || 'student'}
                 </span>
               </div>
             </div>
@@ -46,12 +74,24 @@ export default function StudentProfile({
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
               <p className="flex items-center gap-1.5 text-slate-500">
-                <Hash className="h-3.5 w-3.5" /> Roll Number
+                <Hash className="h-3.5 w-3.5" />{' '}
+                {isFaculty ? 'Faculty / Staff ID' : 'Roll Number'}
               </p>
               <p className="mt-1 text-sm font-semibold text-[#0F172A]">
                 {studentRecord?.rollNumber || '—'}
               </p>
             </div>
+
+            {studentRecord?.department && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                <p className="flex items-center gap-1.5 text-slate-500">
+                  <Building2 className="h-3.5 w-3.5" /> Department
+                </p>
+                <p className="mt-1 text-sm font-semibold text-[#0F172A]">
+                  {studentRecord.department}
+                </p>
+              </div>
+            )}
 
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
               <p className="flex items-center gap-1.5 text-slate-500">
@@ -108,4 +148,3 @@ export default function StudentProfile({
     </div>
   );
 }
-
