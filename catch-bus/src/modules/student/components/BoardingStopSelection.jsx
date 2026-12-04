@@ -20,18 +20,22 @@ export default function BoardingStopSelection({
   const [detectedPlace, setDetectedPlace] = useState('');
   const [locating, setLocating] = useState(false);
 
-  const routeMap = useMemo(
-    () => Object.fromEntries(routes.map((r) => [r.id, r])),
-    [routes]
-  );
-
-  // Build searchable locations grouped by stop name, tracking every active bus serving each stop
+  // Build searchable locations across ALL active routes, linking any active buses serving each route
   const locationGroups = useMemo(() => {
     const groups = new Map();
 
+    const busesByRouteId = new Map();
     buses.forEach((bus) => {
-      const route = routeMap[bus.routeId];
+      if (!bus.routeId) return;
+      if (!busesByRouteId.has(bus.routeId)) {
+        busesByRouteId.set(bus.routeId, []);
+      }
+      busesByRouteId.get(bus.routeId).push(bus);
+    });
+
+    routes.forEach((route) => {
       if (!route?.orderedStops?.length) return;
+      const servingBuses = busesByRouteId.get(route.id) || [];
 
       route.orderedStops.forEach((stop) => {
         const key = String(stop.name || '').trim().toLowerCase();
@@ -44,14 +48,18 @@ export default function BoardingStopSelection({
             latitude: Number(stop.latitude),
             longitude: Number(stop.longitude),
             options: [],
+            pendingRoutes: [],
           });
         }
 
-        groups.get(key).options.push({
-          bus,
-          route,
-          stop,
-        });
+        const entry = groups.get(key);
+        if (servingBuses.length > 0) {
+          servingBuses.forEach((bus) => {
+            entry.options.push({ bus, route, stop });
+          });
+        } else {
+          entry.pendingRoutes.push({ route, stop });
+        }
       });
     });
 
@@ -74,11 +82,11 @@ export default function BoardingStopSelection({
     }
 
     return list;
-  }, [buses, routeMap, userCoords]);
+  }, [buses, routes, userCoords]);
 
   const nearestRecommendation = useMemo(() => {
     if (!userCoords || locationGroups.length === 0) return null;
-    return locationGroups[0];
+    return locationGroups.find((g) => g.options.length > 0) || locationGroups[0];
   }, [userCoords, locationGroups]);
 
   const filteredLocations = useMemo(() => {
@@ -91,6 +99,9 @@ export default function BoardingStopSelection({
           (opt) =>
             String(opt.bus.busNumber || '').toLowerCase().includes(q) ||
             String(opt.route.name || '').toLowerCase().includes(q)
+        ) ||
+        loc.pendingRoutes.some((pr) =>
+          String(pr.route.name || '').toLowerCase().includes(q)
         )
     );
   }, [locationGroups, search]);
@@ -101,8 +112,10 @@ export default function BoardingStopSelection({
     }
     if (selectedStopId) {
       return (
-        locationGroups.find((g) =>
-          g.options.some((o) => o.stop.id === selectedStopId)
+        locationGroups.find(
+          (g) =>
+            g.options.some((o) => o.stop.id === selectedStopId) ||
+            g.pendingRoutes.some((p) => p.stop.id === selectedStopId)
         ) || null
       );
     }
@@ -117,22 +130,30 @@ export default function BoardingStopSelection({
 
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
-      async (pos) => {
+      (pos) => {
         const coords = {
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
         };
         setUserCoords(coords);
+        setLocating(false);
 
-        const { name: placeName } = await reverseGeocodeLocation(coords.lat, coords.lng);
-        setDetectedPlace(placeName || '');
+        // Compute nearest stop immediately without waiting for network reverse-geocode
+        const busesByRouteId = new Map();
+        buses.forEach((bus) => {
+          if (!bus.routeId) return;
+          if (!busesByRouteId.has(bus.routeId)) {
+            busesByRouteId.set(bus.routeId, []);
+          }
+          busesByRouteId.get(bus.routeId).push(bus);
+        });
 
-        // Find nearest stop immediately from current buses/routes
         let closest = null;
         let closestDist = Infinity;
-        buses.forEach((bus) => {
-          const route = routeMap[bus.routeId];
+
+        routes.forEach((route) => {
           if (!route?.orderedStops?.length) return;
+          const servingBuses = busesByRouteId.get(route.id) || [];
           route.orderedStops.forEach((stop) => {
             const dist = calculateDistanceKm(
               coords.lat,
@@ -144,10 +165,10 @@ export default function BoardingStopSelection({
               closestDist = dist;
               closest = {
                 key: String(stop.name || '').trim().toLowerCase(),
-                busId: bus.id,
-                stopId: stop.id,
+                busId: servingBuses[0]?.id || '',
+                stopId: servingBuses[0] ? stop.id : '',
                 stopName: stop.name,
-                busNumber: bus.busNumber,
+                busNumber: servingBuses[0]?.busNumber || null,
               };
             }
           });
@@ -157,18 +178,24 @@ export default function BoardingStopSelection({
           setChosenLocationKey(closest.key);
           onSelectPair(closest.busId, closest.stopId);
           toast.success(
-            `Suggested Stop: "${closest.stopName}" (${formatDistance(closestDist)} away) — Bus ${closest.busNumber}`
+            closest.busNumber
+              ? `Nearest stop: "${closest.stopName}" (${formatDistance(closestDist)}) — Bus ${closest.busNumber}`
+              : `Nearest stop: "${closest.stopName}" (${formatDistance(closestDist)}). Bus assignment pending.`
           );
         } else {
-          toast('Location detected, but no active route stops are configured yet.');
+          toast('Location detected, but no route stops are configured yet.');
         }
-        setLocating(false);
+
+        // Resolve friendly place name in background
+        reverseGeocodeLocation(coords.lat, coords.lng).then(({ name }) => {
+          if (name) setDetectedPlace(name);
+        });
       },
       (err) => {
         setLocating(false);
         toast.error(`Unable to detect location: ${err.message}`);
       },
-      { enableHighAccuracy: true, timeout: 10000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
   };
 
@@ -176,8 +203,8 @@ export default function BoardingStopSelection({
     return (
       <EmptyState
         icon={MapPin}
-        title="No active boarding stops available"
-        description="Once the administrator configures routes with stops and assigns active buses, boarding locations will appear here automatically."
+        title="No boarding locations configured yet"
+        description="Once the administrator creates routes with stops in Route Management, they appear here automatically in real time."
       />
     );
   }
@@ -193,8 +220,8 @@ export default function BoardingStopSelection({
           </p>
           <p className="mt-0.5 text-[11px] text-slate-600">
             {userCoords
-              ? `Location detected${detectedPlace ? ` near "${detectedPlace}"` : ''}. Stops sorted by nearest distance.`
-              : 'Allow GPS access to automatically find your nearest stop and suggest matching buses.'}
+              ? `GPS active${detectedPlace ? ` near "${detectedPlace}"` : ''} (${userCoords.lat.toFixed(4)}, ${userCoords.lng.toFixed(4)}). Stops sorted nearest first.`
+              : 'Allow GPS access to automatically detect your nearest stop and suggest matching buses.'}
           </p>
         </div>
 
@@ -207,7 +234,7 @@ export default function BoardingStopSelection({
           className="shrink-0"
         >
           <LocateFixed className="h-3.5 w-3.5" />
-          {userCoords ? 'Refresh GPS' : 'Detect My Location'}
+          {userCoords ? 'Refresh My GPS' : 'Detect My Location'}
         </Button>
       </div>
 
@@ -218,13 +245,16 @@ export default function BoardingStopSelection({
             {formatDistance(nearestRecommendation.distanceKm)} away)
           </p>
           <p className="mt-0.5 text-[11px] text-emerald-900">
-            Suggested Buses:{' '}
-            {nearestRecommendation.options
-              .map(
-                (o) =>
-                  `${o.bus.busNumber} (${o.route.name} • ${o.stop.scheduledTime || o.bus.departureTime || '—'})`
-              )
-              .join('  |  ')}
+            {nearestRecommendation.options.length > 0
+              ? `Suggested Buses: ${nearestRecommendation.options
+                  .map(
+                    (o) =>
+                      `${o.bus.busNumber} (${o.route.name} • ${
+                        o.stop.scheduledTime || o.bus.departureTime || '—'
+                      })`
+                  )
+                  .join('  |  ')}`
+              : 'Route configured, awaiting Admin bus assignment.'}
           </p>
         </div>
       )}
@@ -235,7 +265,7 @@ export default function BoardingStopSelection({
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search your boarding stop or area..."
+          placeholder="Search your boarding stop, area, or route..."
           className="h-11 w-full rounded-xl border border-slate-300 bg-white pr-3 pl-9 text-sm focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 focus:outline-none"
         />
       </div>
@@ -279,8 +309,11 @@ export default function BoardingStopSelection({
                     )}
                   </div>
                   <p className="mt-0.5 text-[11px] text-slate-500">
-                    {loc.options.length}{' '}
-                    {loc.options.length === 1 ? 'bus serves' : 'buses serve'} this stop
+                    {loc.options.length > 0
+                      ? `${loc.options.length} ${
+                          loc.options.length === 1 ? 'bus serves' : 'buses serve'
+                        } this stop`
+                      : `On route (${loc.pendingRoutes[0]?.route?.name}) — bus pending`}
                   </p>
                 </div>
                 <MapPin
@@ -300,52 +333,64 @@ export default function BoardingStopSelection({
           <p className="text-xs font-semibold text-[#0F172A]">
             2. Suggested Buses Serving &ldquo;{activeGroup.name}&rdquo;
           </p>
-          <div className="space-y-2">
-            {activeGroup.options.map(({ bus, route, stop }) => {
-              const isChosen =
-                selectedBusId === bus.id && selectedStopId === stop.id;
-              return (
-                <button
-                  key={`${bus.id}-${stop.id}`}
-                  type="button"
-                  onClick={() => onSelectPair(bus.id, stop.id)}
-                  className={`flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition-all ${
-                    isChosen
-                      ? 'border-[#2563EB] bg-white ring-2 ring-[#2563EB]/25'
-                      : 'border-slate-200 bg-white hover:border-slate-300'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-2 py-0.5 text-xs font-bold text-white">
-                        <Bus className="h-3 w-3" />
-                        {bus.busNumber}
-                      </span>
-                      <span className="truncate text-xs font-semibold text-[#0F172A]">
-                        {route.name}
-                      </span>
-                    </div>
-                    <p className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
-                      <span className="inline-flex items-center gap-1 font-medium text-[#16A34A]">
-                        <Clock className="h-3 w-3" />
-                        Pickup: {stop.scheduledTime || bus.departureTime || '—'}
-                      </span>
-                      <span>•</span>
-                      <span className="truncate">
-                        {route.origin} → {route.destination}
-                      </span>
-                    </p>
-                  </div>
 
-                  {isChosen && (
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-white">
-                      <Check className="h-3.5 w-3.5" />
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
+          {activeGroup.options.length === 0 ? (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+              Route{' '}
+              <strong>
+                {activeGroup.pendingRoutes.map((p) => p.route.name).join(', ')}
+              </strong>{' '}
+              includes this stop, but an active bus has not been assigned to this route in
+              Admin → Bus Management yet.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {activeGroup.options.map(({ bus, route, stop }) => {
+                const isChosen =
+                  selectedBusId === bus.id && selectedStopId === stop.id;
+                return (
+                  <button
+                    key={`${bus.id}-${stop.id}`}
+                    type="button"
+                    onClick={() => onSelectPair(bus.id, stop.id)}
+                    className={`flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition-all ${
+                      isChosen
+                        ? 'border-[#2563EB] bg-white ring-2 ring-[#2563EB]/25'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-2 py-0.5 text-xs font-bold text-white">
+                          <Bus className="h-3 w-3" />
+                          {bus.busNumber}
+                        </span>
+                        <span className="truncate text-xs font-semibold text-[#0F172A]">
+                          {route.name}
+                        </span>
+                      </div>
+                      <p className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1 font-medium text-[#16A34A]">
+                          <Clock className="h-3 w-3" />
+                          Pickup: {stop.scheduledTime || bus.departureTime || '—'}
+                        </span>
+                        <span>•</span>
+                        <span className="truncate">
+                          {route.origin} → {route.destination}
+                        </span>
+                      </p>
+                    </div>
+
+                    {isChosen && (
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-white">
+                        <Check className="h-3.5 w-3.5" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
-import { Crosshair, Radio } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Crosshair, LocateFixed, Radio } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { Map, StatusIndicator } from '../../../components/shared';
 import { TRACKING_MODE, TRIP_STATUS } from '../../../utils/constants';
 import { formatRelativeTime } from '../../../utils/formatters';
@@ -15,6 +16,39 @@ export default function StudentMap({
 }) {
   const [recenterNonce, setRecenterNonce] = useState(0);
   const [focusTarget, setFocusTarget] = useState('auto'); // 'auto' | 'bus' | 'stop'
+  const [shareMyGps, setShareMyGps] = useState(false);
+  const [myCoords, setMyCoords] = useState(null);
+
+  useEffect(() => {
+    if (!shareMyGps) {
+      setMyCoords(null);
+      return;
+    }
+    if (!navigator.geolocation) {
+      toast.error('Geolocation is not supported in this browser.');
+      setShareMyGps(false);
+      return;
+    }
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        setMyCoords({
+          latitude: pos.coords.latitude,
+          longitude: pos.coords.longitude,
+          label: 'Your Live Location',
+        });
+      },
+      (err) => {
+        toast.error(`GPS unavailable: ${err.message}`);
+        setShareMyGps(false);
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
+    );
+
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [shareMyGps]);
 
   const stops = useMemo(() => {
     return (route?.orderedStops || []).map((s) => ({
@@ -109,7 +143,7 @@ export default function StudentMap({
 
   return (
     <div className="space-y-2.5">
-      {/* Status & Simulation Banners */}
+      {/* Status & Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           {liveBus?.status && <StatusIndicator status={liveBus.status} />}
@@ -122,14 +156,29 @@ export default function StudentMap({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={handleRecenter}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0F172A] shadow-2xs transition-colors hover:border-[#2563EB] hover:text-[#2563EB]"
-        >
-          <Crosshair className="h-3.5 w-3.5" />
-          Recenter Map
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShareMyGps((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold shadow-2xs transition-colors ${
+              shareMyGps
+                ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-[#2563EB] hover:text-[#2563EB]'
+            }`}
+          >
+            <LocateFixed className="h-3.5 w-3.5" />
+            {shareMyGps ? 'My GPS On' : 'Show My GPS'}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleRecenter}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0F172A] shadow-2xs transition-colors hover:border-[#2563EB] hover:text-[#2563EB]"
+          >
+            <Crosshair className="h-3.5 w-3.5" />
+            Recenter Map
+          </button>
+        </div>
       </div>
 
       {hasValidLiveCoords && (freshness === 'offline' || isTripStopped) && (
@@ -149,9 +198,20 @@ export default function StudentMap({
         stops={stops}
         polylines={polylines}
         college={college}
+        studentLocation={myCoords}
         showSchematicBadge={polylines.length > 0}
       />
+
+      {hasValidLiveCoords && (
+        <p className="text-[11px] text-slate-500">
+          Live bus coordinates:{' '}
+          <span className="font-mono font-medium text-[#0F172A]">
+            {Number(liveBus.latitude).toFixed(5)}, {Number(liveBus.longitude).toFixed(5)}
+          </span>{' '}
+          • Speed: {Math.round(liveBus.speedKmh || 0)} km/h • Updated{' '}
+          {formatRelativeTime(liveBus.lastUpdated)}
+        </p>
+      )}
     </div>
   );
 }
-
