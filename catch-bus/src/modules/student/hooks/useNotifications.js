@@ -4,6 +4,7 @@ import {
   subscribeBusStudentNotifications,
   subscribeGlobalStudentNotifications,
 } from '../services/studentNotificationService';
+import { getLocalDateKey } from '../../../utils/formatters';
 
 function getStorageKey(uid) {
   return `catch_bus_read_notifs_${uid}`;
@@ -99,8 +100,17 @@ export function useNotifications({ uid, busId, stopId }) {
   const dismissedSet = useMemo(() => new Set(dismissedIds), [dismissedIds]);
 
   const notifications = useMemo(() => {
+    const todayKey = getLocalDateKey(0);
     const combined = [...globalItems, ...busItems].filter((item) => {
       if (dismissedSet.has(item.id)) return false;
+      // Daily bus notifications are scoped to today only (yesterday's bus alerts expire automatically)
+      if (
+        item.scope === 'bus' &&
+        item.timestamp &&
+        getLocalDateKey(0, Number(item.timestamp)) !== todayKey
+      ) {
+        return false;
+      }
       // Filter out stop-specific notifications addressed solely to other stops
       if (item.stopId && stopId && item.stopId !== stopId) {
         return false;

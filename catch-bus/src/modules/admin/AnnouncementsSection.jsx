@@ -11,6 +11,7 @@ import { useAuth } from '../../hooks/useAuth';
 import {
   deleteAnnouncement,
   publishAnnouncement,
+  purgePastDayBusNotifications,
 } from '../../services/notificationService';
 import {
   NOTIFICATION_TYPE,
@@ -69,6 +70,19 @@ export default function AnnouncementsSection({ buses, notifications }) {
       toast.success('Announcement deleted.');
     } catch (err) {
       toast.error(err?.message || 'Unable to delete announcement.');
+    }
+  };
+
+  const handlePurgePastDays = async () => {
+    try {
+      const count = await purgePastDayBusNotifications();
+      toast.success(
+        count > 0
+          ? `Cleared ${count} previous-day bus notification(s).`
+          : 'No previous-day bus notifications to clear.'
+      );
+    } catch (err) {
+      toast.error(err?.message || 'Unable to purge old notifications.');
     }
   };
 
@@ -196,7 +210,13 @@ export default function AnnouncementsSection({ buses, notifications }) {
       <Card
         className="xl:col-span-3"
         title={`Broadcast History (${notifications.length})`}
-        subtitle="All global and bus-targeted messages synced in real time"
+        subtitle="Global & bus-targeted messages synced in real time"
+        action={
+          <Button size="sm" variant="secondary" onClick={handlePurgePastDays}>
+            <Trash2 className="h-3.5 w-3.5" />
+            Clear Past-Day Bus Alerts
+          </Button>
+        }
       >
         {notifications.length === 0 ? (
           <EmptyState

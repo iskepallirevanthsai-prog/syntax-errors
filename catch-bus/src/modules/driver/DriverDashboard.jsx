@@ -29,12 +29,14 @@ import {
 } from '../../components/shared';
 import { useAuth } from '../../hooks/useAuth';
 import {
+  cleanupDailyBusNotifications,
   clearLiveBusTelemetry,
   deleteDriverBusAlert,
   deleteDriverTrip,
   sendDriverBusAlert,
   startBusTrip,
   subscribeBusById,
+  subscribeBusDailyAttendance,
   subscribeBusFeed,
   subscribeBusTrips,
   subscribeBusWaiting,
@@ -56,7 +58,9 @@ import {
   calculateDistanceKm,
   formatCurrencyINR,
   formatRelativeTime,
+  formatShortDate,
   getLiveFreshness,
+  getLocalDateKey,
 } from '../../utils/formatters';
 
 function formatCountdown(msRemaining) {
@@ -75,6 +79,8 @@ export default function DriverDashboard() {
   const [liveBus, setLiveBus] = useState(null);
   const [trips, setTrips] = useState([]);
   const [waitingMap, setWaitingMap] = useState({});
+  const [todayAttendanceMap, setTodayAttendanceMap] = useState({});
+  const [tomorrowAttendanceMap, setTomorrowAttendanceMap] = useState({});
   const [busAlerts, setBusAlerts] = useState([]);
   const [college, setCollege] = useState(DEFAULT_COLLEGE_SETTINGS);
   const [loading, setLoading] = useState(true);
@@ -136,6 +142,9 @@ export default function DriverDashboard() {
   // 2. Subscribe to assigned bus, live telemetry, trips, waiting counts, and alerts
   const assignedBusId = driverRecord?.assignedBusId || null;
 
+  const todayKey = getLocalDateKey(0);
+  const tomorrowKey = getLocalDateKey(1);
+
   useEffect(() => {
     if (!assignedBusId) {
       setBus(null);
@@ -143,6 +152,8 @@ export default function DriverDashboard() {
       setLiveBus(null);
       setTrips([]);
       setWaitingMap({});
+      setTodayAttendanceMap({});
+      setTomorrowAttendanceMap({});
       setBusAlerts([]);
       return;
     }
@@ -157,13 +168,15 @@ export default function DriverDashboard() {
       subscribeLiveBusById(assignedBusId, setLiveBus, handleErr),
       subscribeBusTrips(assignedBusId, setTrips, handleErr),
       subscribeBusWaiting(assignedBusId, setWaitingMap, handleErr),
+      subscribeBusDailyAttendance(assignedBusId, todayKey, setTodayAttendanceMap, handleErr),
+      subscribeBusDailyAttendance(assignedBusId, tomorrowKey, setTomorrowAttendanceMap, handleErr),
       subscribeBusFeed(assignedBusId, setBusAlerts, handleErr),
     ];
 
     return () => {
       unsubs.forEach((u) => typeof u === 'function' && u());
     };
-  }, [assignedBusId]);
+  }, [assignedBusId, todayKey, tomorrowKey]);
 
   // 3. Subscribe to bus's assigned route
   useEffect(() => {
@@ -466,6 +479,48 @@ export default function DriverDashboard() {
     };
   }, [waitingMap, activeTrip?.id, now]);
 
+  const dailyAttendanceSummary = useMemo(() => {
+    const summarize = (mapObj) => {
+      let coming = 0;
+      let notComing = 0;
+      const byStop = {};
+      Object.values(mapObj || {}).forEach((entry) => {
+        if (!entry) return;
+        const sId = entry.stopId || 'unknown';
+        if (!byStop[sId]) byStop[sId] = { coming: 0, notComing: 0 };
+        if (entry.status === 'COMING') {
+          coming += 1;
+          byStop[sId].coming += 1;
+        } else if (entry.status === 'NOT_COMING') {
+          notComing += 1;
+          byStop[sId].notComing += 1;
+        }
+      });
+      return { coming, notComing, byStop };
+    };
+
+    return {
+      today: summarize(todayAttendanceMap),
+      tomorrow: summarize(tomorrowAttendanceMap),
+    };
+  }, [todayAttendanceMap, tomorrowAttendanceMap]);
+
+  const handleClearDailyTripAlerts = async () => {
+    if (!assignedBusId) return;
+    try {
+      const removed = await cleanupDailyBusNotifications(assignedBusId, {
+        clearTripUpdates: true,
+      });
+      toast.success(
+        removed > 0
+          ? `Cleared ${removed} daily trip alert(s).`
+          : 'No trip alerts to clear.'
+      );
+    } catch (err) {
+      toast.error(err?.message || 'Unable to clear daily trip alerts.');
+    }
+  };
+
   const handleStartTrip = async () => {
     if (!assignedBusId || !user?.uid) return;
     setBusyAction(true);
@@ -708,15 +763,19 @@ export default function DriverDashboard() {
               </Card>
 
               <Card>
-                <p className="text-xs font-medium text-slate-500">Present / Coming</p>
+                <p className="text-xs font-medium text-slate-500">Present / Daily Plan</p>
                 <p className="mt-1 flex items-center gap-2 text-xl font-bold text-[#0F172A]">
                   <Users className="h-5 w-5 text-[#2563EB]" />
                   {totalWaitingCount}
+                  <span className="text-xs font-medium text-slate-400">present now</span>
                 </p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {activeHoldRequests.length > 0
-                    ? `${activeHoldRequests.length} late hold request(s)`
-                    : 'Confirmed at stops'}
+                <p className="mt-0.5 text-[11px] text-slate-600">
+                  Morning: <strong>{dailyAttendanceSummary.today.coming}</strong> in /{' '}
+                  {dailyAttendanceSummary.today.notComing} off
+                </p>
+                <p className="text-[11px] text-[#2563EB]">
+                  Tomorrow ({formatShortDate(1)}):{' '}
+                  <strong>{dailyAttendanceSummary.tomorrow.coming}</strong> coming
                 </p>
               </Card>
 
@@ -977,9 +1036,18 @@ export default function DriverDashboard() {
 
                   {busAlerts.length > 0 && (
                     <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
-                      <p className="text-[11px] font-semibold text-slate-500">
-                        Recent Bus Alerts
-                      </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] font-semibold text-slate-500">
+                          Today&apos;s Bus Alerts ({busAlerts.length})
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleClearDailyTripAlerts}
+                          className="text-[11px] font-semibold text-[#DC2626] hover:underline"
+                        >
+                          Clear Trip Alerts
+                        </button>
+                      </div>
                       {busAlerts.slice(0, 4).map((a) => (
                         <div
                           key={a.id}
@@ -1084,6 +1152,13 @@ export default function DriverDashboard() {
                           holdCount: 0,
                           maxHoldUntil: 0,
                         };
+                        const todayStop = dailyAttendanceSummary.today.byStop[stop.id] || {
+                          coming: 0,
+                          notComing: 0,
+                        };
+                        const tomorrowStop = dailyAttendanceSummary.tomorrow.byStop[
+                          stop.id
+                        ] || { coming: 0, notComing: 0 };
                         const hasHoldRequest = info.holdCount > 0 && info.maxHoldUntil > now;
                         const isCurrentlyHeldHere =
                           isHolding && holdState?.stopId === stop.id;
@@ -1106,7 +1181,8 @@ export default function DriverDashboard() {
                               <div>
                                 <p className="font-semibold text-[#0F172A]">{stop.name}</p>
                                 <p className="text-[11px] text-slate-400">
-                                  Pickup: {stop.scheduledTime || '—'}
+                                  Pickup: {stop.scheduledTime || '—'} • Morning:{' '}
+                                  {todayStop.coming} • Tomorrow: {tomorrowStop.coming}
                                 </p>
                               </div>
                             </div>

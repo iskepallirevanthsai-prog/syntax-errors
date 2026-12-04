@@ -1,4 +1,4 @@
-import { onValue, push, ref, remove, serverTimestamp, set, update } from 'firebase/database';
+import { get, onValue, push, ref, remove, serverTimestamp, set, update } from 'firebase/database';
 import { db } from '../config/firebase';
 import {
   DEFAULT_COLLEGE_SETTINGS,
@@ -7,7 +7,7 @@ import {
   TRACKING_MODE,
   TRIP_STATUS,
 } from '../utils/constants';
-import { normalizeStops } from '../utils/formatters';
+import { getLocalDateKey, normalizeStops } from '../utils/formatters';
 
 function ensureDb() {
   if (!db) throw new Error('Firebase Realtime Database is not configured.');
@@ -157,7 +157,41 @@ export async function startBusTrip({
   };
 
   await update(ref(database), updates);
+  // Purge previous days' daily bus notifications automatically when starting a new trip
+  await cleanupDailyBusNotifications(busId, { clearTripUpdates: false }).catch(() => {});
   return tripId;
+}
+
+export async function cleanupDailyBusNotifications(
+  busId,
+  { clearTripUpdates = true } = {}
+) {
+  const database = ensureDb();
+  if (!busId) return 0;
+
+  const snap = await get(ref(database, `notifications/buses/${busId}`));
+  if (!snap.exists()) return 0;
+
+  const todayKey = getLocalDateKey(0);
+  const updates = {};
+  let count = 0;
+
+  Object.entries(snap.val() || {}).forEach(([id, item]) => {
+    const ts = Number(item?.timestamp || 0);
+    const isPreviousDay = ts > 0 && getLocalDateKey(0, ts) !== todayKey;
+    const isBusTripUpdate =
+      clearTripUpdates && item?.type === NOTIFICATION_TYPE.TRIP_UPDATE;
+
+    if (isPreviousDay || isBusTripUpdate) {
+      updates[`notifications/buses/${busId}/${id}`] = null;
+      count += 1;
+    }
+  });
+
+  if (count > 0) {
+    await update(ref(database), updates);
+  }
+  return count;
 }
 
 export async function updateLiveTelemetry(busId, payload) {
@@ -190,6 +224,10 @@ export async function updateTripStatus({ busId, tripId, status, currentStopIndex
   }
 
   await update(ref(database), updates);
+
+  if (status === TRIP_STATUS.COMPLETED) {
+    await cleanupDailyBusNotifications(busId, { clearTripUpdates: true }).catch(() => {});
+  }
 }
 
 export async function sendDriverBusAlert({
@@ -231,5 +269,16 @@ export async function clearLiveBusTelemetry(busId) {
   const database = ensureDb();
   if (!busId) throw new Error('Bus ID is required.');
   await remove(ref(database, `liveBuses/${busId}`));
+}
+
+export function subscribeBusDailyAttendance(busId, dateKey, callback, onError) {
+  const database = ensureDb();
+  return onValue(
+    ref(database, `dailyAttendance/${busId}/${dateKey}`),
+    (snapshot) => {
+      callback(snapshot.val() || {});
+    },
+    onError
+  );
 }
 

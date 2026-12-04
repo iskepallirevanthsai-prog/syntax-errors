@@ -1,6 +1,7 @@
-import { onValue, push, ref, remove, serverTimestamp, set } from 'firebase/database';
+import { get, onValue, push, ref, remove, serverTimestamp, set, update } from 'firebase/database';
 import { db } from '../config/firebase';
 import { NOTIFICATION_TYPE } from '../utils/constants';
+import { getLocalDateKey } from '../utils/formatters';
 
 function ensureDb() {
   if (!db) throw new Error('Firebase Realtime Database is not configured.');
@@ -92,5 +93,31 @@ export async function deleteAnnouncement({ id, scope, busId }) {
       ? `notifications/buses/${busId}/${id}`
       : `notifications/global/${id}`;
   await remove(ref(database, path));
+}
+
+export async function purgePastDayBusNotifications() {
+  const database = ensureDb();
+  const snap = await get(ref(database, 'notifications/buses'));
+  if (!snap.exists()) return 0;
+
+  const todayKey = getLocalDateKey(0);
+  const updates = {};
+  let deleted = 0;
+
+  Object.entries(snap.val() || {}).forEach(([busId, busItems]) => {
+    if (!busItems || typeof busItems !== 'object') return;
+    Object.entries(busItems).forEach(([id, item]) => {
+      const ts = Number(item?.timestamp || 0);
+      if (ts > 0 && getLocalDateKey(0, ts) !== todayKey) {
+        updates[`notifications/buses/${busId}/${id}`] = null;
+        deleted += 1;
+      }
+    });
+  });
+
+  if (deleted > 0) {
+    await update(ref(database), updates);
+  }
+  return deleted;
 }
 

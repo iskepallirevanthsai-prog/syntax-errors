@@ -5,6 +5,7 @@ import { subscribeDrivers, subscribeUsers } from '../services/driverService';
 import { subscribeRoutes } from '../services/routeService';
 import { subscribeStudents } from '../services/studentService';
 import {
+  subscribeDailyAttendance,
   subscribeLiveBuses,
   subscribeTrips,
   subscribeWaitingStatus,
@@ -24,7 +25,11 @@ import {
   TRIP_STATUS,
   WAITING_STATUS,
 } from '../utils/constants';
-import { getLiveFreshness } from '../utils/formatters';
+import {
+  formatShortDate,
+  getLiveFreshness,
+  getLocalDateKey,
+} from '../utils/formatters';
 
 export function useAdminData() {
   const [buses, setBuses] = useState([]);
@@ -35,6 +40,7 @@ export function useAdminData() {
   const [liveBuses, setLiveBuses] = useState({});
   const [trips, setTrips] = useState([]);
   const [waitingStatus, setWaitingStatus] = useState({});
+  const [dailyAttendance, setDailyAttendance] = useState({});
   const [globalNotifications, setGlobalNotifications] = useState([]);
   const [busNotifications, setBusNotifications] = useState([]);
   const [collegeSettings, setCollegeSettings] = useState(DEFAULT_COLLEGE_SETTINGS);
@@ -96,6 +102,7 @@ export function useAdminData() {
         setWaitingStatus(data);
         markSettled();
       }, handleError),
+      subscribeDailyAttendance(setDailyAttendance, handleError),
       subscribeGlobalNotifications((data) => {
         setGlobalNotifications(data);
         markSettled();
@@ -150,6 +157,21 @@ export function useAdminData() {
       });
     });
 
+    const todayKey = getLocalDateKey(0);
+    const tomorrowKey = getLocalDateKey(1);
+    let todayComing = 0;
+    let tomorrowComing = 0;
+
+    Object.values(dailyAttendance).forEach((busAttendance) => {
+      if (!busAttendance || typeof busAttendance !== 'object') return;
+      Object.values(busAttendance[todayKey] || {}).forEach((entry) => {
+        if (entry?.status === 'COMING') todayComing += 1;
+      });
+      Object.values(busAttendance[tomorrowKey] || {}).forEach((entry) => {
+        if (entry?.status === 'COMING') tomorrowComing += 1;
+      });
+    });
+
     return {
       totalBuses,
       activeBuses: activeLiveBuses,
@@ -159,8 +181,12 @@ export function useAdminData() {
       registeredStudents: students.length,
       completedTrips,
       waitingStudents: waitingStudentsCount,
+      todayComing,
+      tomorrowComing,
+      todayLabel: formatShortDate(0),
+      tomorrowLabel: formatShortDate(1),
     };
-  }, [buses, liveBuses, drivers, students, trips, waitingStatus]);
+  }, [buses, liveBuses, drivers, students, trips, waitingStatus, dailyAttendance]);
 
   const notifications = useMemo(() => {
     return [...globalNotifications, ...busNotifications].sort(
@@ -177,6 +203,7 @@ export function useAdminData() {
     liveBuses,
     trips,
     waitingStatus,
+    dailyAttendance,
     notifications,
     collegeSettings,
     feeSettings,

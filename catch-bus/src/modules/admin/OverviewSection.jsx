@@ -105,7 +105,7 @@ export default function OverviewSection({
         <StatCard title="Delayed Buses" value={stats.delayedBuses} icon={AlertTriangle} tone="amber" subtitle="Delayed or breakdown alerts" />
         <StatCard title="Inactive Buses" value={stats.inactiveBuses} icon={PowerOff} tone="slate" subtitle="Offline or maintenance" />
         <StatCard title="Registered Drivers" value={stats.registeredDrivers} icon={UserCheck} tone="indigo" subtitle="Authorized driver accounts" />
-        <StatCard title="Registered Students" value={stats.registeredStudents} icon={Users} tone="blue" subtitle="Student riders enrolled" />
+        <StatCard title="Registered Students" value={stats.registeredStudents} icon={Users} tone="blue" subtitle={`Coming Morning: ${stats.todayComing || 0} • Tomorrow: ${stats.tomorrowComing || 0}`} />
         <StatCard title="Completed Trips" value={stats.completedTrips} icon={CheckCircle2} tone="green" subtitle="Total logged completions" />
         <StatCard title="Students Waiting at Stops" value={stats.waitingStudents} icon={Clock} tone="amber" subtitle="Active boarding requests" />
       </div>

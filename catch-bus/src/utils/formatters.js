@@ -185,3 +185,25 @@ export function formatCurrencyINR(amount) {
   }).format(val);
 }
 
+/**
+ * Local calendar date key ("YYYY-MM-DD") with optional day offset (e.g. 0 = today, 1 = tomorrow).
+ */
+export function getLocalDateKey(offsetDays = 0, baseTimestamp = Date.now()) {
+  const date = new Date(baseTimestamp);
+  date.setDate(date.getDate() + offsetDays);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatShortDate(offsetDays = 0) {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  return new Intl.DateTimeFormat('en-IN', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  }).format(date);
+}
+

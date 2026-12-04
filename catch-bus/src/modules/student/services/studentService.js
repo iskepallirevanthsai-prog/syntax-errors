@@ -210,3 +210,26 @@ export async function clearStudentSelection({ uid, busId = null }) {
   await update(ref(database), updates);
 }
 
+export function subscribeMyDailyAttendance(busId, dateKey, uid, callback, onError) {
+  const database = ensureDb();
+  return onValue(
+    ref(database, `dailyAttendance/${busId}/${dateKey}/${uid}`),
+    (snapshot) => {
+      callback(snapshot.exists() ? snapshot.val() : null);
+    },
+    onError
+  );
+}
+
+export async function setMyDailyAttendance({ busId, dateKey, uid, stopId, status }) {
+  const database = ensureDb();
+  if (!busId || !dateKey || !uid || !stopId) {
+    throw new Error('Bus, date, and boarding stop are required.');
+  }
+  await set(ref(database, `dailyAttendance/${busId}/${dateKey}/${uid}`), {
+    stopId,
+    status: status === 'NOT_COMING' ? 'NOT_COMING' : 'COMING',
+    updatedAt: serverTimestamp(),
+  });
+}
+

@@ -102,6 +102,19 @@
       }
     },
 
+    "dailyAttendance": {
+      ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+      "$busId": {
+        ".read": "auth != null && root.child('users').child(auth.uid).child('status').val() === 'active' && ((auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin') || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
+        "$dateKey": {
+          "$uid": {
+            ".read": "auth != null && root.child('users').child(auth.uid).child('status').val() === 'active' && ((auth.token.email_verified === true && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin')) || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
+            ".write": "auth != null && auth.token.email_verified === true && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin')"
+          }
+        }
+      }
+    },
+
     "settings": {
       "college": {
         ".read": "auth != null && (auth.token.email_verified === true || (root.child('users').child(auth.uid).child('role').val() === 'driver' && root.child('users').child(auth.uid).child('authType').val() === 'driver_id')) && root.child('users').child(auth.uid).child('status').val() === 'active'",

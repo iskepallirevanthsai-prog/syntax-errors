@@ -161,6 +161,11 @@ waitingStatus/{busId}/{uid}
   holdUntil?: number | null          // Unix ms timestamp until hold expires
   updatedAt: number                  // Unix ms (serverTimestamp())
 
+dailyAttendance/{busId}/{dateKey}/{uid}   // dateKey = "YYYY-MM-DD" (today morning or tomorrow)
+  stopId: string
+  status: "COMING" | "NOT_COMING"
+  updatedAt: number                  // Unix ms (serverTimestamp())
+
 settings/college
   name: string
   latitude: number

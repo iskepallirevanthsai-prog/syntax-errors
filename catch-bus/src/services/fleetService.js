@@ -58,3 +58,14 @@ export async function deleteTripRecord(busId, tripId) {
   await remove(ref(database, `trips/${busId}/${tripId}`));
 }
 
+export function subscribeDailyAttendance(callback, onError) {
+  const database = ensureDb();
+  return onValue(
+    ref(database, 'dailyAttendance'),
+    (snapshot) => {
+      callback(snapshot.val() || {});
+    },
+    onError
+  );
+}
+
