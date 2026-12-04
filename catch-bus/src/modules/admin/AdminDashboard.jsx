@@ -1,49 +1,128 @@
-import { LogOut, ShieldCheck } from 'lucide-react';
-import { Button, Card, StatusIndicator } from '../../components/shared';
-import { useAuth } from '../../hooks/useAuth';
+import { useState } from 'react';
+import { AlertCircle } from 'lucide-react';
+import { useAdminData } from '../../hooks/useAdminData';
+import AdminLayout from './AdminLayout';
+import OverviewSection from './OverviewSection';
+import LiveFleetSection from './LiveFleetSection';
+import BusManagementSection from './BusManagementSection';
+import DriverManagementSection from './DriverManagementSection';
+import RouteManagementSection from './RouteManagementSection';
+import StudentManagementSection from './StudentManagementSection';
+import AnnouncementsSection from './AnnouncementsSection';
+import TripHistorySection from './TripHistorySection';
+import SettingsSection from './SettingsSection';
 
-/**
- * Starter Admin Dashboard placeholder on `main`.
- * Full administrator suite is developed on `feature/admin-backend`.
- */
 export default function AdminDashboard() {
-  const { profile, user, logout } = useAuth();
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const {
+    buses,
+    drivers,
+    users,
+    routes,
+    students,
+    liveBuses,
+    trips,
+    notifications,
+    collegeSettings,
+    stats,
+    loading,
+    error,
+  } = useAdminData();
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] p-6">
-      <div className="mx-auto max-w-4xl space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-6 py-4 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#0F172A] text-white">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-lg font-bold text-[#0F172A]">Catch Bus Admin</h1>
-              <p className="text-xs text-slate-500">
-                Signed in as {profile?.name || user?.email}
-              </p>
-            </div>
+    <AdminLayout
+      activeTab={activeTab}
+      onSelectTab={setActiveTab}
+      collegeName={collegeSettings?.name}
+      activeBusCount={stats.activeBuses}
+    >
+      {error && (
+        <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-[#DC2626]">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-semibold">Database Synchronization Notice</p>
+            <p className="mt-0.5">{error}</p>
           </div>
-          <div className="flex items-center gap-3">
-            <StatusIndicator status="active" />
-            <Button variant="secondary" size="sm" onClick={logout}>
-              <LogOut className="h-4 w-4" />
-              Sign Out
-            </Button>
-          </div>
-        </header>
+        </div>
+      )}
 
-        <Card
-          title="Starter Foundation Active"
-          subtitle="Full Administrator Dashboard is implemented on branch feature/admin-backend"
-        >
-          <p className="text-sm text-slate-600">
-            Shared Firebase configuration, role-based protected routing, database security rules,
-            and shared UI primitives are ready.
-          </p>
-        </Card>
-      </div>
-    </div>
+      {activeTab === 'dashboard' && (
+        <OverviewSection
+          stats={stats}
+          buses={buses}
+          drivers={drivers}
+          routes={routes}
+          liveBuses={liveBuses}
+          notifications={notifications}
+          trips={trips}
+          collegeSettings={collegeSettings}
+          loading={loading}
+          onNavigate={setActiveTab}
+        />
+      )}
+
+      {activeTab === 'live-fleet' && (
+        <LiveFleetSection
+          buses={buses}
+          drivers={drivers}
+          routes={routes}
+          liveBuses={liveBuses}
+          collegeSettings={collegeSettings}
+        />
+      )}
+
+      {activeTab === 'buses' && (
+        <BusManagementSection
+          buses={buses}
+          drivers={drivers}
+          routes={routes}
+          students={students}
+          liveBuses={liveBuses}
+        />
+      )}
+
+      {activeTab === 'drivers' && (
+        <DriverManagementSection
+          drivers={drivers}
+          users={users}
+          buses={buses}
+        />
+      )}
+
+      {activeTab === 'routes' && (
+        <RouteManagementSection
+          routes={routes}
+          collegeSettings={collegeSettings}
+        />
+      )}
+
+      {activeTab === 'students' && (
+        <StudentManagementSection
+          students={students}
+          buses={buses}
+          routes={routes}
+        />
+      )}
+
+      {activeTab === 'announcements' && (
+        <AnnouncementsSection
+          buses={buses}
+          notifications={notifications}
+        />
+      )}
+
+      {activeTab === 'trips' && (
+        <TripHistorySection
+          trips={trips}
+          buses={buses}
+          drivers={drivers}
+          routes={routes}
+        />
+      )}
+
+      {activeTab === 'settings' && (
+        <SettingsSection collegeSettings={collegeSettings} />
+      )}
+    </AdminLayout>
   );
 }
-

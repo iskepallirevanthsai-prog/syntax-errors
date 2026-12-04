@@ -1,0 +1,39 @@
+import { onValue, ref, update } from 'firebase/database';
+import { db } from '../config/firebase';
+import { USER_STATUS } from '../utils/constants';
+
+function ensureDb() {
+  if (!db) throw new Error('Firebase Realtime Database is not configured.');
+  return db;
+}
+
+export function subscribeStudents(callback, onError) {
+  const database = ensureDb();
+  return onValue(
+    ref(database, 'students'),
+    (snapshot) => {
+      const val = snapshot.val() || {};
+      const list = Object.entries(val).map(([uid, student]) => ({ uid, ...student }));
+      list.sort((a, b) => String(a.rollNumber || '').localeCompare(String(b.rollNumber || '')));
+      callback(list);
+    },
+    onError
+  );
+}
+
+export async function updateStudentAssignment(uid, data) {
+  const database = ensureDb();
+  const nextStatus = data.status || USER_STATUS.ACTIVE;
+  const updates = {
+    [`students/${uid}/name`]: data.name.trim(),
+    [`students/${uid}/rollNumber`]: data.rollNumber.trim().toUpperCase(),
+    [`students/${uid}/busId`]: data.busId || null,
+    [`students/${uid}/stopId`]: data.busId ? data.stopId || null : null,
+    [`students/${uid}/status`]: nextStatus,
+    [`users/${uid}/name`]: data.name.trim(),
+    [`users/${uid}/status`]: nextStatus,
+  };
+
+  await update(ref(database), updates);
+}
+
