@@ -20,7 +20,7 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'icons/bus-icon.svg'],
+      includeAssets: ['logo.jpg', 'favicon.svg', 'icons/bus-icon.svg'],
       manifest: {
         name: 'Catch Bus — Track. Connect. Catch Your Bus.',
         short_name: 'Catch Bus',
@@ -31,10 +31,16 @@ export default defineConfig({
         start_url: '/',
         icons: [
           {
+            src: '/logo.jpg',
+            sizes: '512x512',
+            type: 'image/jpeg',
+            purpose: 'any maskable',
+          },
+          {
             src: '/icons/bus-icon.svg',
             sizes: 'any',
             type: 'image/svg+xml',
-            purpose: 'any maskable',
+            purpose: 'any',
           },
         ],
       },

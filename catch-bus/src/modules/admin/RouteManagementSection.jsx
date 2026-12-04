@@ -4,6 +4,7 @@ import {
   ArrowUp,
   Bus,
   Clock,
+  Download,
   Edit2,
   IndianRupee,
   Info,
@@ -35,6 +36,8 @@ import {
   slugifyId,
 } from '../../utils/formatters';
 import { reverseGeocodeLocation } from '../../utils/geocode';
+import { parseGoogleMapsInput } from '../../utils/googleMaps';
+import { exportCommuterLogToExcel } from '../../utils/exportExcel';
 
 function createEmptyDraft(collegeSettings) {
   return {
@@ -66,6 +69,7 @@ export default function RouteManagementSection({
     longitude: '',
   });
   const [editingStopIndex, setEditingStopIndex] = useState(null);
+  const [googleMapsLink, setGoogleMapsLink] = useState('');
   const [resolvingStop, setResolvingStop] = useState(false);
   const [saving, setSaving] = useState(false);
   const [membersModalRoute, setMembersModalRoute] = useState(null);
@@ -174,6 +178,16 @@ export default function RouteManagementSection({
     } else {
       toast.success(`Coordinates captured (${suggestedTime} est.)`);
     }
+  };
+
+  const handleApplyGoogleMapsLink = async () => {
+    const parsed = parseGoogleMapsInput(googleMapsLink);
+    if (!parsed) {
+      toast.error('Paste a valid Google Maps link (with @lat,lng) or "lat, lng".');
+      return;
+    }
+    setGoogleMapsLink('');
+    await handleMapClick(parsed);
   };
 
   const handleAddStop = () => {
@@ -564,6 +578,24 @@ export default function RouteManagementSection({
                     />
                   </div>
 
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={googleMapsLink}
+                      onChange={(e) => setGoogleMapsLink(e.target.value)}
+                      placeholder="Or paste Google Maps URL / lat, lng..."
+                      className="h-8 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={handleApplyGoogleMapsLink}
+                    >
+                      Use Link
+                    </Button>
+                  </div>
+
                   <div className="flex gap-2">
                     <Button
                       type="button"
@@ -869,57 +901,94 @@ export default function RouteManagementSection({
             description="Students and faculty who select a bus on this route appear here."
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
-                <tr>
-                  <th className="px-4 py-2.5 font-semibold">ID / Roll</th>
-                  <th className="px-4 py-2.5 font-semibold">Name</th>
-                  <th className="px-4 py-2.5 font-semibold">Bus</th>
-                  <th className="px-4 py-2.5 font-semibold">Boarding Stop</th>
-                  <th className="px-4 py-2.5 font-semibold">Fee Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {modalStats.members.map((m) => {
-                  const bus = modalStats.servingBuses.find((b) => b.id === m.busId);
-                  const stop = membersModalRoute?.orderedStops?.find(
-                    (sp) => sp.id === m.stopId
+          <div className="space-y-3">
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  const rows = modalStats.members.map((m) => {
+                    const bus = modalStats.servingBuses.find((b) => b.id === m.busId) || null;
+                    const stop =
+                      membersModalRoute?.orderedStops?.find((sp) => sp.id === m.stopId) || null;
+                    const annualFee =
+                      m.annualFee !== undefined && m.annualFee !== null
+                        ? Number(m.annualFee)
+                        : Number(stop?.annualFee || 0);
+                    const paidAmount = Math.max(0, Number(m.paidAmount || 0));
+                    return {
+                      ...m,
+                      bus,
+                      route: membersModalRoute,
+                      stop,
+                      resolvedAnnualFee: annualFee,
+                      resolvedPaidAmount: paidAmount,
+                      pendingAmount: Math.max(0, annualFee - paidAmount),
+                    };
+                  });
+                  exportCommuterLogToExcel(
+                    rows,
+                    `catch-bus-route-${membersModalRoute?.name?.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'members'}`
                   );
-                  return (
-                    <tr key={m.uid}>
-                      <td className="px-4 py-2.5 font-bold text-[#0F172A]">
-                        {m.rollNumber}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <span className="font-medium">{m.name}</span>
-                        <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px]">
-                          {m.passengerType === 'faculty' ? 'Faculty' : 'Student'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2.5 font-semibold text-[#2563EB]">
-                        {bus?.busNumber || '—'}
-                      </td>
-                      <td className="px-4 py-2.5 text-slate-600">
-                        {stop?.name || '—'}
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <StatusIndicator
-                          status={
-                            m.feeStatus === 'paid'
-                              ? 'active'
-                              : m.feeStatus === 'partial'
-                              ? 'DELAYED'
-                              : 'BREAKDOWN'
-                          }
-                          label={m.feeStatus ? m.feeStatus.toUpperCase() : 'PENDING'}
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  toast.success(`Downloaded Excel log sheet for ${membersModalRoute?.name}.`);
+                }}
+              >
+                <Download className="h-3.5 w-3.5 text-[#16A34A]" />
+                Download Route Excel (.xls)
+              </Button>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
+                  <tr>
+                    <th className="px-4 py-2.5 font-semibold">ID / Roll</th>
+                    <th className="px-4 py-2.5 font-semibold">Name</th>
+                    <th className="px-4 py-2.5 font-semibold">Bus</th>
+                    <th className="px-4 py-2.5 font-semibold">Boarding Stop</th>
+                    <th className="px-4 py-2.5 font-semibold">Fee Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {modalStats.members.map((m) => {
+                    const bus = modalStats.servingBuses.find((b) => b.id === m.busId);
+                    const stop = membersModalRoute?.orderedStops?.find(
+                      (sp) => sp.id === m.stopId
+                    );
+                    return (
+                      <tr key={m.uid}>
+                        <td className="px-4 py-2.5 font-bold text-[#0F172A]">
+                          {m.rollNumber}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <span className="font-medium">{m.name}</span>
+                          <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px]">
+                            {m.passengerType === 'faculty' ? 'Faculty' : 'Student'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 font-semibold text-[#2563EB]">
+                          {bus?.busNumber || '—'}
+                        </td>
+                        <td className="px-4 py-2.5 text-slate-600">
+                          {stop?.name || '—'}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <StatusIndicator
+                            status={
+                              m.feeStatus === 'paid'
+                                ? 'active'
+                                : m.feeStatus === 'partial'
+                                ? 'DELAYED'
+                                : 'BREAKDOWN'
+                            }
+                            label={m.feeStatus ? m.feeStatus.toUpperCase() : 'PENDING'}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </Modal>

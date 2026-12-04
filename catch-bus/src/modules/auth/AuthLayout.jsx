@@ -1,4 +1,4 @@
-import { Bus, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 
 export default function AuthLayout({ title, subtitle, children }) {
@@ -10,9 +10,11 @@ export default function AuthLayout({ title, subtitle, children }) {
       <div className="hidden w-5/12 flex-col justify-between bg-[#0F172A] p-10 text-white lg:flex">
         <div>
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#2563EB] shadow-lg shadow-blue-500/25">
-              <Bus className="h-6 w-6 text-white" />
-            </div>
+            <img
+              src="/logo.jpg"
+              alt="Catch Bus Logo"
+              className="h-12 w-12 rounded-xl bg-white object-contain p-1 shadow-lg"
+            />
             <div>
               <h1 className="text-xl font-bold tracking-tight">Catch Bus</h1>
               <p className="text-xs text-slate-400">Track. Connect. Catch Your Bus.</p>
@@ -54,9 +56,11 @@ export default function AuthLayout({ title, subtitle, children }) {
       <div className="flex flex-1 flex-col items-center justify-center px-4 py-10 sm:px-8">
         <div className="w-full max-w-md">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2563EB]">
-              <Bus className="h-5 w-5 text-white" />
-            </div>
+            <img
+              src="/logo.jpg"
+              alt="Catch Bus Logo"
+              className="h-11 w-11 rounded-xl border border-slate-200 bg-white object-contain p-0.5 shadow-xs"
+            />
             <div>
               <h1 className="text-lg font-bold text-[#0F172A]">Catch Bus</h1>
               <p className="text-xs text-slate-500">Track. Connect. Catch Your Bus.</p>

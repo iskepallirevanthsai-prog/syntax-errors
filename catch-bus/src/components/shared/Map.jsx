@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
+import { ExternalLink, Layers } from 'lucide-react';
 import {
   MapContainer,
   Marker,
@@ -10,6 +11,7 @@ import {
   useMapEvents,
 } from 'react-leaflet';
 import { DEFAULT_COLLEGE_SETTINGS } from '../../utils/constants';
+import { getGoogleMapsPinUrl } from '../../utils/googleMaps';
 
 function createBusIcon(busNumber, freshness = 'live', tripStatus = '') {
   let bg = '#16A34A';
@@ -116,6 +118,19 @@ export default function Map({
   showSchematicBadge = false,
   className = '',
 }) {
+  const [tileMode, setTileMode] = useState('street'); // 'street' | 'satellite'
+  const googleMapsUrl = useMemo(() => {
+    if (selectedPoint && Number.isFinite(selectedPoint.lat)) {
+      return getGoogleMapsPinUrl(selectedPoint.lat, selectedPoint.lng);
+    }
+    if (buses.length === 1) {
+      return getGoogleMapsPinUrl(buses[0].latitude, buses[0].longitude);
+    }
+    if (center && center.length === 2) {
+      return getGoogleMapsPinUrl(center[0], center[1]);
+    }
+    return null;
+  }, [selectedPoint, buses, center]);
   const fitPoints = useMemo(() => {
     if (!autoFit) return null;
     const pts = [];
@@ -160,10 +175,17 @@ export default function Map({
         scrollWheelZoom
         className="h-full w-full"
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+        {tileMode === 'satellite' ? (
+          <TileLayer
+            attribution="Tiles &copy; Esri"
+            url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+          />
+        ) : (
+          <TileLayer
+            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          />
+        )}
 
         <MapViewportUpdater
           center={center}
@@ -281,6 +303,33 @@ export default function Map({
             </Marker>
           )}
       </MapContainer>
+
+      <div className="absolute top-3 right-3 z-[400] flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() =>
+            setTileMode((m) => (m === 'street' ? 'satellite' : 'street'))
+          }
+          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-[#0F172A] shadow-xs backdrop-blur-xs hover:border-[#2563EB] hover:text-[#2563EB]"
+          title="Switch Street / Satellite layer"
+        >
+          <Layers className="h-3.5 w-3.5" />
+          {tileMode === 'street' ? 'Satellite' : 'Street Map'}
+        </button>
+
+        {googleMapsUrl && (
+          <a
+            href={googleMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-[#2563EB] shadow-xs backdrop-blur-xs hover:bg-blue-50"
+            title="Open this view in Google Maps"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            Google Maps
+          </a>
+        )}
+      </div>
 
       {showSchematicBadge && (
         <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1 text-[11px] font-medium text-slate-600 shadow-xs backdrop-blur-xs">

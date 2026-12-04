@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   BellRing,
   CheckCircle2,
+  Download,
   Edit2,
   IndianRupee,
   Search,
@@ -22,6 +23,7 @@ import { publishAnnouncement } from '../../services/notificationService';
 import { deleteStudent, updateStudentAssignment } from '../../services/studentService';
 import { NOTIFICATION_TYPE, ROLES, USER_STATUS } from '../../utils/constants';
 import { formatCurrencyINR } from '../../utils/formatters';
+import { exportCommuterLogToExcel } from '../../utils/exportExcel';
 
 export default function StudentManagementSection({
   students,
@@ -409,9 +411,25 @@ export default function StudentManagementSection({
           </select>
         </div>
 
-        <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
-          <Shield className="h-4 w-4 text-[#16A34A]" />
-          <span>Private records restricted to Admin &amp; the individual commuter.</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={filteredStudents.length === 0}
+            onClick={() => {
+              exportCommuterLogToExcel(filteredStudents, 'catch-bus-student-log');
+              toast.success(`Exported ${filteredStudents.length} commuter record(s) to Excel.`);
+            }}
+          >
+            <Download className="h-4 w-4 text-[#16A34A]" />
+            Download Excel (.xls)
+          </Button>
+
+          <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
+            <Shield className="h-4 w-4 text-[#16A34A]" />
+            <span>Private records restricted to Admin &amp; the individual commuter.</span>
+          </div>
         </div>
       </div>
 

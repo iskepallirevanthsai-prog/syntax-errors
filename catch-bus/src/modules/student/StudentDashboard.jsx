@@ -129,9 +129,11 @@ export default function StudentDashboard() {
         <header className="sticky top-0 z-30 border-b border-slate-200 bg-white px-4 py-3.5">
           <div className="mx-auto flex max-w-3xl items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#2563EB] text-white">
-                <Bus className="h-5 w-5" />
-              </div>
+              <img
+                src="/logo.jpg"
+                alt="Catch Bus Logo"
+                className="h-10 w-10 rounded-xl border border-slate-200 bg-white object-contain p-0.5 shadow-xs"
+              />
               <div>
                 <p className="text-sm font-bold text-[#0F172A]">Catch Bus</p>
                 <p className="text-[11px] text-slate-500">Commuter Bus Selection</p>
@@ -185,9 +187,11 @@ export default function StudentDashboard() {
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3.5">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2563EB] text-white shadow-xs">
-              <Bus className="h-5 w-5" />
-            </div>
+            <img
+              src="/logo.jpg"
+              alt="Catch Bus Logo"
+              className="h-10 w-10 rounded-xl border border-slate-200 bg-white object-contain p-0.5 shadow-xs"
+            />
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="text-sm font-bold text-[#0F172A] sm:text-base">

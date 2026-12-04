@@ -11,6 +11,7 @@ import {
 } from '../../services/settingsService';
 import { ROLES, USER_STATUS } from '../../utils/constants';
 import { reverseGeocodeLocation } from '../../utils/geocode';
+import { parseGoogleMapsInput } from '../../utils/googleMaps';
 
 export default function SettingsSection({ collegeSettings, feeSettings, users = [] }) {
   const { user: currentUser } = useAuth();
@@ -21,6 +22,7 @@ export default function SettingsSection({ collegeSettings, feeSettings, users = 
     address: collegeSettings?.address || '',
   });
   const [saving, setSaving] = useState(false);
+  const [gmapsUrl, setGmapsUrl] = useState('');
 
   const [feeForm, setFeeForm] = useState(feeSettings || DEFAULT_FEE_SETTINGS);
   const [savingFees, setSavingFees] = useState(false);
@@ -72,6 +74,16 @@ export default function SettingsSection({ collegeSettings, feeSettings, users = 
         ? `Campus pin set near "${placeName}".`
         : 'Campus pin coordinates updated.'
     );
+  };
+
+  const handleApplyCampusGoogleMaps = async () => {
+    const parsed = parseGoogleMapsInput(gmapsUrl);
+    if (!parsed) {
+      toast.error('Paste a Google Maps link with @lat,lng or "lat, lng".');
+      return;
+    }
+    setGmapsUrl('');
+    await handleMapClick(parsed);
   };
 
   const handleSave = async (e) => {
@@ -224,12 +236,29 @@ export default function SettingsSection({ collegeSettings, feeSettings, users = 
           title="Campus Location Pin"
           subtitle="Click anywhere on the map to relocate the college campus marker"
         >
-          <div className="mb-3 flex items-center gap-2 text-xs text-slate-500">
-            <MapPin className="h-3.5 w-3.5 text-[#2563EB]" />
-            <span>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span className="inline-flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5 text-[#2563EB]" />
               Current pin: {Number(form.latitude).toFixed(5)},{' '}
               {Number(form.longitude).toFixed(5)}
             </span>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={gmapsUrl}
+                onChange={(e) => setGmapsUrl(e.target.value)}
+                placeholder="Paste Google Maps link..."
+                className="h-8 w-48 rounded-lg border border-slate-300 px-2.5 text-[11px] focus:border-[#2563EB] focus:outline-none"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                onClick={handleApplyCampusGoogleMaps}
+              >
+                Locate
+              </Button>
+            </div>
           </div>
           <Map
             heightClass="h-[460px]"
@@ -258,11 +287,10 @@ export default function SettingsSection({ collegeSettings, feeSettings, users = 
               onClick={() =>
                 setFeeForm((p) => ({ ...p, mode: 'location_distance' }))
               }
-              className={`rounded-xl border p-3.5 text-left transition-all ${
-                feeForm.mode === 'location_distance'
+              className={`rounded-xl border p-3.5 text-left transition-all ${feeForm.mode === 'location_distance'
                   ? 'border-[#2563EB] bg-blue-50/70 ring-2 ring-[#2563EB]/20'
                   : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
+                }`}
             >
               <p className="text-xs font-bold text-[#0F172A]">
                 Option 1: Auto-Calculate by Stop Distance
@@ -275,11 +303,10 @@ export default function SettingsSection({ collegeSettings, feeSettings, users = 
             <button
               type="button"
               onClick={() => setFeeForm((p) => ({ ...p, mode: 'location_zones' }))}
-              className={`rounded-xl border p-3.5 text-left transition-all ${
-                feeForm.mode === 'location_zones'
+              className={`rounded-xl border p-3.5 text-left transition-all ${feeForm.mode === 'location_zones'
                   ? 'border-[#2563EB] bg-blue-50/70 ring-2 ring-[#2563EB]/20'
                   : 'border-slate-200 bg-white hover:border-slate-300'
-              }`}
+                }`}
             >
               <p className="text-xs font-bold text-[#0F172A]">
                 Option 2: Set of Locations (Fee Zones / Slabs)

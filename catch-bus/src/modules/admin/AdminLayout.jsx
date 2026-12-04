@@ -51,9 +51,11 @@ export default function AdminLayout({
       {/* Brand Header */}
       <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#2563EB] text-white shadow-md shadow-blue-600/30">
-            <Bus className="h-5 w-5" />
-          </div>
+          <img
+            src="/logo.jpg"
+            alt="Catch Bus Logo"
+            className="h-10 w-10 rounded-xl bg-white object-contain p-0.5 shadow-md"
+          />
           <div>
             <p className="text-sm font-bold tracking-tight text-white">Catch Bus</p>
             <p className="text-[11px] text-slate-400">Admin Console</p>
@@ -87,11 +89,10 @@ export default function AdminLayout({
               key={item.id}
               type="button"
               onClick={() => handleSelect(item.id)}
-              className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition-colors ${
-                isActive
+              className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition-colors ${isActive
                   ? 'bg-[#2563EB] text-white shadow-sm'
                   : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
-              }`}
+                }`}
             >
               <span className="flex items-center gap-3">
                 <Icon className="h-4 w-4 shrink-0" />
@@ -99,11 +100,10 @@ export default function AdminLayout({
               </span>
               {item.id === 'live-fleet' && activeBusCount > 0 && (
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                    isActive
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${isActive
                       ? 'bg-white/20 text-white'
                       : 'bg-emerald-500/20 text-emerald-300'
-                  }`}
+                    }`}
                 >
                   {activeBusCount}
                 </span>

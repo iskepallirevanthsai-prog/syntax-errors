@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Crosshair, LocateFixed, Radio } from 'lucide-react';
+import { Crosshair, ExternalLink, LocateFixed, Radio } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Map, StatusIndicator } from '../../../components/shared';
 import { TRACKING_MODE, TRIP_STATUS } from '../../../utils/constants';
 import { formatRelativeTime } from '../../../utils/formatters';
+import {
+  getGoogleMapsDirectionsUrl,
+  getGoogleMapsPinUrl,
+} from '../../../utils/googleMaps';
 
 export default function StudentMap({
   bus,
@@ -178,6 +182,35 @@ export default function StudentMap({
             <Crosshair className="h-3.5 w-3.5" />
             Recenter Map
           </button>
+
+          {assignedStop && (
+            <a
+              href={getGoogleMapsDirectionsUrl({
+                destinationLat: assignedStop.latitude,
+                destinationLng: assignedStop.longitude,
+                originLat: myCoords?.latitude,
+                originLng: myCoords?.longitude,
+              })}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-[#2563EB] hover:bg-blue-100"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Stop in Google Maps
+            </a>
+          )}
+
+          {hasValidLiveCoords && (
+            <a
+              href={getGoogleMapsPinUrl(liveBus.latitude, liveBus.longitude)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-[#16A34A] hover:bg-emerald-100"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Bus Pin
+            </a>
+          )}
         </div>
       </div>
 

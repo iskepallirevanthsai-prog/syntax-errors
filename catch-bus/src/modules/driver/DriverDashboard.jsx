@@ -5,6 +5,7 @@ import {
   Bus,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Hand,
   IndianRupee,
   LogOut,
@@ -62,6 +63,7 @@ import {
   getLiveFreshness,
   getLocalDateKey,
 } from '../../utils/formatters';
+import { getGoogleMapsDirectionsUrl } from '../../utils/googleMaps';
 
 function formatCountdown(msRemaining) {
   const sec = Math.max(0, Math.ceil(msRemaining / 1000));
@@ -691,9 +693,11 @@ export default function DriverDashboard() {
         {/* Header */}
         <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#2563EB] text-white shadow-sm">
-              <Navigation className="h-5 w-5" />
-            </div>
+            <img
+              src="/logo.jpg"
+              alt="Catch Bus Logo"
+              className="h-11 w-11 rounded-xl border border-slate-200 bg-white object-contain p-0.5 shadow-xs"
+            />
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-bold text-[#0F172A]">
@@ -1121,6 +1125,25 @@ export default function DriverDashboard() {
                     route
                       ? `${route.origin} → ${route.destination}`
                       : 'College campus destination'
+                  }
+                  action={
+                    college?.latitude && (
+                      <a
+                        href={getGoogleMapsDirectionsUrl({
+                          destinationLat: college.latitude,
+                          destinationLng: college.longitude,
+                          originLat: liveBus?.latitude,
+                          originLng: liveBus?.longitude,
+                          waypoints: route?.orderedStops || [],
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-[#2563EB] hover:bg-blue-100"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Navigate in Google Maps
+                      </a>
+                    )
                   }
                 >
                   <Map
