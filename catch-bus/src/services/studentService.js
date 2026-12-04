@@ -27,6 +27,9 @@ export async function updateStudentAssignment(uid, data) {
   const updates = {
     [`students/${uid}/name`]: data.name.trim(),
     [`students/${uid}/rollNumber`]: data.rollNumber.trim().toUpperCase(),
+    [`students/${uid}/passengerType`]:
+      data.passengerType === 'faculty' ? 'faculty' : 'student',
+    [`students/${uid}/department`]: String(data.department || '').trim() || null,
     [`students/${uid}/busId`]: data.busId || null,
     [`students/${uid}/stopId`]: data.busId ? data.stopId || null : null,
     [`students/${uid}/status`]: nextStatus,

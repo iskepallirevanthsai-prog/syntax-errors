@@ -5,6 +5,7 @@ import { Button, Card, Map, StatusIndicator } from '../../components/shared';
 import { useAuth } from '../../hooks/useAuth';
 import { saveCollegeSettings, updateUserRoleAccess } from '../../services/settingsService';
 import { ROLES, USER_STATUS } from '../../utils/constants';
+import { reverseGeocodeLocation } from '../../utils/geocode';
 
 export default function SettingsSection({ collegeSettings, users = [] }) {
   const { user: currentUser } = useAuth();
@@ -40,13 +41,23 @@ export default function SettingsSection({ collegeSettings, users = [] }) {
     [users]
   );
 
-  const handleMapClick = ({ lat, lng }) => {
+  const handleMapClick = async ({ lat, lng }) => {
     setForm((prev) => ({
       ...prev,
       latitude: Number(lat.toFixed(6)),
       longitude: Number(lng.toFixed(6)),
     }));
-    toast.success('Campus pin coordinates updated.');
+    const { name: placeName, address: fullAddress } = await reverseGeocodeLocation(lat, lng);
+    setForm((prev) => ({
+      ...prev,
+      name: !prev.name.trim() && placeName ? placeName : prev.name,
+      address: fullAddress || prev.address,
+    }));
+    toast.success(
+      placeName
+        ? `Campus pin set near "${placeName}".`
+        : 'Campus pin coordinates updated.'
+    );
   };
 
   const handleSave = async (e) => {

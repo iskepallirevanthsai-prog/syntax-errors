@@ -100,34 +100,48 @@ export function AuthProvider({ children }) {
     return cred;
   }, []);
 
-  const registerStudent = useCallback(async ({ name, email, password, rollNumber }) => {
-    if (!auth || !db) throw new Error('Firebase is not configured.');
-    const cleanName = name.trim();
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanRoll = rollNumber.trim().toUpperCase();
+  const registerStudent = useCallback(
+    async ({
+      name,
+      email,
+      password,
+      rollNumber,
+      passengerType = 'student',
+      department = '',
+    }) => {
+      if (!auth || !db) throw new Error('Firebase is not configured.');
+      const cleanName = name.trim();
+      const cleanEmail = email.trim().toLowerCase();
+      const cleanRoll = rollNumber.trim().toUpperCase();
+      const cleanType = passengerType === 'faculty' ? 'faculty' : 'student';
+      const cleanDept = String(department || '').trim();
 
-    const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
-    await updateProfile(cred.user, { displayName: cleanName });
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+      await updateProfile(cred.user, { displayName: cleanName });
 
-    // Security rules strictly enforce role === 'student' for self-registration.
-    await set(ref(db, `users/${cred.user.uid}`), {
-      name: cleanName,
-      email: cleanEmail,
-      role: ROLES.STUDENT,
-      status: USER_STATUS.ACTIVE,
-    });
+      // Security rules strictly enforce role === 'student' for self-registration.
+      await set(ref(db, `users/${cred.user.uid}`), {
+        name: cleanName,
+        email: cleanEmail,
+        role: ROLES.STUDENT,
+        status: USER_STATUS.ACTIVE,
+      });
 
-    await set(ref(db, `students/${cred.user.uid}`), {
-      name: cleanName,
-      rollNumber: cleanRoll,
-      busId: null,
-      stopId: null,
-      status: USER_STATUS.ACTIVE,
-    });
+      await set(ref(db, `students/${cred.user.uid}`), {
+        name: cleanName,
+        rollNumber: cleanRoll,
+        passengerType: cleanType,
+        department: cleanDept || null,
+        busId: null,
+        stopId: null,
+        status: USER_STATUS.ACTIVE,
+      });
 
-    await sendEmailVerification(cred.user);
-    return cred;
-  }, []);
+      await sendEmailVerification(cred.user);
+      return cred;
+    },
+    []
+  );
 
   const logout = useCallback(async () => {
     if (!auth) return;
