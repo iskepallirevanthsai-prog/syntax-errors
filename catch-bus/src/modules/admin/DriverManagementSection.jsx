@@ -1,5 +1,14 @@
 import { useMemo, useState } from 'react';
-import { Edit2, Phone, ShieldCheck, UserCheck, UserPlus, Search } from 'lucide-react';
+import {
+  BadgeCheck,
+  Edit2,
+  KeyRound,
+  Phone,
+  Search,
+  ShieldCheck,
+  UserCheck,
+  UserPlus,
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
   Button,
@@ -8,14 +17,27 @@ import {
   Modal,
   StatusIndicator,
 } from '../../components/shared';
-import { authorizeUserAsDriver, updateDriver } from '../../services/driverService';
+import {
+  authorizeUserAsDriver,
+  createDriverWithId,
+  updateDriver,
+} from '../../services/driverService';
 import { BUS_STATUS, ROLES, USER_STATUS } from '../../utils/constants';
 
 export default function DriverManagementSection({ drivers, users, buses }) {
   const [search, setSearch] = useState('');
+  const [createModalOpen, setCreateModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [editingDriver, setEditingDriver] = useState(null);
   const [saving, setSaving] = useState(false);
+
+  const [createForm, setCreateForm] = useState({
+    driverId: '',
+    password: '',
+    name: '',
+    phone: '',
+    assignedBusId: '',
+  });
 
   const [authForm, setAuthForm] = useState({
     uid: '',
@@ -37,12 +59,11 @@ export default function DriverManagementSection({ drivers, users, buses }) {
     [buses]
   );
 
-  // Registered user accounts eligible to be promoted to driver
+  // Registered user accounts eligible to be promoted to driver via email
   const candidateUsers = useMemo(() => {
     return users.filter((u) => u.role !== ROLES.ADMIN && u.role !== ROLES.DRIVER);
   }, [users]);
 
-  // Buses without an assigned driver (or assigned to currently edited driver)
   const getAssignableBuses = (currentDriverUid = null) => {
     return buses.filter(
       (b) =>
@@ -57,6 +78,7 @@ export default function DriverManagementSection({ drivers, users, buses }) {
     return drivers.filter(
       (d) =>
         String(d.name || '').toLowerCase().includes(q) ||
+        String(d.driverCode || '').toLowerCase().includes(q) ||
         String(d.email || '').toLowerCase().includes(q) ||
         String(d.phone || '').toLowerCase().includes(q)
     );
@@ -74,6 +96,39 @@ export default function DriverManagementSection({ drivers, users, buses }) {
       name: found.name || '',
       email: found.email || '',
     }));
+  };
+
+  const handleCreateWithId = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const result = await createDriverWithId(
+        {
+          driverId: createForm.driverId,
+          password: createForm.password,
+          name: createForm.name,
+          phone: createForm.phone,
+          assignedBusId: createForm.assignedBusId || null,
+        },
+        buses,
+        drivers
+      );
+      toast.success(
+        `Driver ID ${result.driverCode} created! Driver can now sign in with ID + password.`
+      );
+      setCreateModalOpen(false);
+      setCreateForm({
+        driverId: '',
+        password: '',
+        name: '',
+        phone: '',
+        assignedBusId: '',
+      });
+    } catch (err) {
+      toast.error(err?.message || 'Unable to create driver credentials.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleAuthorize = async (e) => {
@@ -134,23 +189,29 @@ export default function DriverManagementSection({ drivers, users, buses }) {
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search driver name, email, or phone..."
+            placeholder="Search driver ID, name, email, or phone..."
             className="h-10 w-full rounded-xl border border-slate-300 bg-white pr-3 pl-9 text-sm focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 focus:outline-none"
           />
         </div>
 
-        <Button onClick={() => setAuthModalOpen(true)}>
-          <UserPlus className="h-4 w-4" />
-          Authorize Driver Account
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="secondary" onClick={() => setAuthModalOpen(true)}>
+            <UserPlus className="h-4 w-4" />
+            Promote Verified Email
+          </Button>
+          <Button onClick={() => setCreateModalOpen(true)}>
+            <KeyRound className="h-4 w-4" />
+            Create Driver ID
+          </Button>
+        </div>
       </div>
 
       <div className="flex items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-xs text-blue-900">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#2563EB]" />
         <p>
-          <strong>Role Security Policy:</strong> Drivers cannot self-register with driver
-          privileges. Have the driver create and verify an account first, then promote their
-          verified UID here and assign an active bus.
+          <strong>Driver Provisioning:</strong> Issue a <strong>Driver ID &amp; Password</strong>{' '}
+          directly (drivers sign in under <em>Driver ID Login</em> on <code>/login</code> with no
+          email required), or promote an existing email-verified account.
         </p>
       </div>
 
@@ -160,11 +221,11 @@ export default function DriverManagementSection({ drivers, users, buses }) {
             <EmptyState
               icon={UserCheck}
               title="No authorized drivers"
-              description="Promote a verified registered account to driver and assign them a bus."
+              description="Create a Driver ID & password or promote a verified user account."
               action={
-                <Button onClick={() => setAuthModalOpen(true)}>
-                  <UserPlus className="h-4 w-4" />
-                  Authorize Driver
+                <Button onClick={() => setCreateModalOpen(true)}>
+                  <KeyRound className="h-4 w-4" />
+                  Create Driver ID
                 </Button>
               }
             />
@@ -175,7 +236,7 @@ export default function DriverManagementSection({ drivers, users, buses }) {
               <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
                 <tr>
                   <th className="px-5 py-3.5 font-semibold">Driver</th>
-                  <th className="px-5 py-3.5 font-semibold">Verified Email</th>
+                  <th className="px-5 py-3.5 font-semibold">Login Credential</th>
                   <th className="px-5 py-3.5 font-semibold">Phone</th>
                   <th className="px-5 py-3.5 font-semibold">Assigned Bus</th>
                   <th className="px-5 py-3.5 font-semibold">Access Status</th>
@@ -191,7 +252,22 @@ export default function DriverManagementSection({ drivers, users, buses }) {
                         <p className="font-semibold text-[#0F172A]">{driver.name}</p>
                         <p className="font-mono text-[10px] text-slate-400">{driver.uid}</p>
                       </td>
-                      <td className="px-5 py-3.5 text-slate-600">{driver.email}</td>
+                      <td className="px-5 py-3.5">
+                        {driver.driverCode ? (
+                          <div className="space-y-0.5">
+                            <span className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-mono text-[11px] font-bold text-indigo-700">
+                              <BadgeCheck className="h-3 w-3" />
+                              {driver.driverCode}
+                            </span>
+                            <p className="text-[10px] text-slate-400">Driver ID Login</p>
+                          </div>
+                        ) : (
+                          <div>
+                            <p className="text-slate-600">{driver.email}</p>
+                            <p className="text-[10px] text-slate-400">Verified Email</p>
+                          </div>
+                        )}
+                      </td>
                       <td className="px-5 py-3.5">
                         <span className="inline-flex items-center gap-1 text-slate-600">
                           <Phone className="h-3 w-3 text-slate-400" />
@@ -225,11 +301,121 @@ export default function DriverManagementSection({ drivers, users, buses }) {
         )}
       </Card>
 
-      {/* Authorize Driver Modal */}
+      {/* Create Driver ID + Password Modal */}
+      <Modal
+        isOpen={createModalOpen}
+        onClose={() => setCreateModalOpen(false)}
+        title="Create Driver ID Credentials"
+        subtitle="Driver will sign in at /login → Driver ID Login using this ID and password (no email needed)."
+      >
+        <form id="create-driver-id-form" onSubmit={handleCreateWithId} className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Driver ID *
+              </label>
+              <input
+                type="text"
+                required
+                minLength={3}
+                value={createForm.driverId}
+                onChange={(e) =>
+                  setCreateForm((p) => ({ ...p, driverId: e.target.value }))
+                }
+                placeholder="DRV-101"
+                className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm uppercase focus:border-[#2563EB] focus:outline-none"
+              />
+              <p className="mt-1 text-[11px] text-slate-400">
+                Letters, numbers, dashes or underscores (min 3 chars).
+              </p>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Driver Password *
+              </label>
+              <input
+                type="password"
+                required
+                minLength={6}
+                value={createForm.password}
+                onChange={(e) =>
+                  setCreateForm((p) => ({ ...p, password: e.target.value }))
+                }
+                placeholder="Min 6 characters"
+                className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Driver Full Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={createForm.name}
+                onChange={(e) => setCreateForm((p) => ({ ...p, name: e.target.value }))}
+                placeholder="Ramesh Kumar"
+                className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Phone Number *
+              </label>
+              <input
+                type="tel"
+                required
+                value={createForm.phone}
+                onChange={(e) =>
+                  setCreateForm((p) => ({ ...p, phone: e.target.value }))
+                }
+                placeholder="+91 9876543210"
+                className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Assign Active Bus (Optional)
+            </label>
+            <select
+              value={createForm.assignedBusId}
+              onChange={(e) =>
+                setCreateForm((p) => ({ ...p, assignedBusId: e.target.value }))
+              }
+              className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+            >
+              <option value="">Leave unassigned for now</option>
+              {getAssignableBuses(null).map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.busNumber} ({b.registrationNumber})
+                </option>
+              ))}
+            </select>
+          </div>
+        </form>
+
+        <div className="mt-6 flex justify-end gap-2 border-t border-slate-100 pt-4">
+          <Button variant="secondary" onClick={() => setCreateModalOpen(false)}>
+            Cancel
+          </Button>
+          <Button type="submit" form="create-driver-id-form" loading={saving}>
+            Create Driver ID
+          </Button>
+        </div>
+      </Modal>
+
+      {/* Authorize Existing Verified Email Modal */}
       <Modal
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        title="Authorize Registered Account as Driver"
+        title="Promote Verified Account to Driver"
         subtitle="Select a registered user account (must have verified email to access /driver)."
       >
         <form id="auth-driver-form" onSubmit={handleAuthorize} className="space-y-4">
@@ -317,7 +503,11 @@ export default function DriverManagementSection({ drivers, users, buses }) {
         isOpen={Boolean(editingDriver)}
         onClose={() => setEditingDriver(null)}
         title={`Manage Driver: ${editingDriver?.name || ''}`}
-        subtitle={editingDriver?.email}
+        subtitle={
+          editingDriver?.driverCode
+            ? `Driver ID: ${editingDriver.driverCode}`
+            : editingDriver?.email
+        }
       >
         <form id="edit-driver-form" onSubmit={handleSaveEdit} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -399,4 +589,3 @@ export default function DriverManagementSection({ drivers, users, buses }) {
     </div>
   );
 }
-

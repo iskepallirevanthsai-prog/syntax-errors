@@ -24,7 +24,7 @@ let auth = null;
 let db = null;
 
 if (isFirebaseConfigured) {
-  app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+  app = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
   auth = getAuth(app);
   db = getDatabase(app);
 } else {
@@ -33,5 +33,18 @@ if (isFirebaseConfigured) {
   );
 }
 
-export { app, auth, db };
+/**
+ * Secondary Auth instance used by admins when provisioning Driver ID credentials
+ * so the active admin session is never signed out.
+ */
+export function getProvisionerAuth() {
+  if (!isFirebaseConfigured) {
+    throw new Error('Firebase is not configured.');
+  }
+  const secondaryApp =
+    getApps().find((a) => a.name === 'catch-bus-provisioner') ||
+    initializeApp(firebaseConfig, 'catch-bus-provisioner');
+  return getAuth(secondaryApp);
+}
 
+export { app, auth, db };

@@ -1,11 +1,33 @@
+import {
+  createUserWithEmailAndPassword,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
 import { onValue, ref, update } from 'firebase/database';
-import { db } from '../config/firebase';
+import { db, getProvisionerAuth } from '../config/firebase';
 import { BUS_STATUS, ROLES, USER_STATUS } from '../utils/constants';
 import { validateDriverAssignment } from './busService';
 
 function ensureDb() {
   if (!db) throw new Error('Firebase Realtime Database is not configured.');
   return db;
+}
+
+export const DRIVER_AUTH_DOMAIN = 'drivers.catchbus.app';
+
+export function normalizeDriverId(rawDriverId) {
+  return String(rawDriverId || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '');
+}
+
+export function driverIdToAuthEmail(rawDriverId) {
+  const cleanId = normalizeDriverId(rawDriverId);
+  if (cleanId.length < 3) {
+    throw new Error('Driver ID must be at least 3 characters (letters, numbers, -, _).');
+  }
+  return `${cleanId}@${DRIVER_AUTH_DOMAIN}`;
 }
 
 export function subscribeDrivers(callback, onError) {
@@ -34,6 +56,86 @@ export function subscribeUsers(callback, onError) {
     },
     onError
   );
+}
+
+/**
+ * Provision a brand-new Driver account using a Driver ID + Password (no email needed by driver).
+ * Uses a secondary Firebase Auth instance so the current Admin stays signed in.
+ */
+export async function createDriverWithId(
+  { driverId, password, name, phone, assignedBusId = null },
+  allBuses = [],
+  existingDrivers = []
+) {
+  const database = ensureDb();
+  const cleanId = normalizeDriverId(driverId);
+  const displayCode = cleanId.toUpperCase();
+  const authEmail = driverIdToAuthEmail(cleanId);
+
+  if (!password || password.length < 6) {
+    throw new Error('Password must be at least 6 characters.');
+  }
+
+  const duplicate = existingDrivers.find(
+    (d) => normalizeDriverId(d.driverCode) === cleanId
+  );
+  if (duplicate) {
+    throw new Error(`Driver ID "${displayCode}" is already in use.`);
+  }
+
+  const targetBusId = assignedBusId || null;
+  if (targetBusId) {
+    const targetBus = allBuses.find((b) => b.id === targetBusId);
+    if (!targetBus) throw new Error('Selected bus does not exist.');
+    if (targetBus.driverId) {
+      throw new Error(
+        `Bus ${targetBus.busNumber} already has an assigned driver. Unassign that driver first.`
+      );
+    }
+  }
+
+  const secondaryAuth = getProvisionerAuth();
+  let createdUid = null;
+
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, authEmail, password);
+    createdUid = cred.user.uid;
+    await updateProfile(cred.user, { displayName: name.trim() });
+  } catch (err) {
+    if (err?.code === 'auth/email-already-in-use') {
+      throw new Error(`Driver ID "${displayCode}" already exists in authentication.`);
+    }
+    throw err;
+  } finally {
+    await signOut(secondaryAuth).catch(() => {});
+  }
+
+  const updates = {
+    [`users/${createdUid}`]: {
+      name: name.trim(),
+      email: authEmail,
+      role: ROLES.DRIVER,
+      status: USER_STATUS.ACTIVE,
+      authType: 'driver_id',
+      driverCode: displayCode,
+    },
+    [`drivers/${createdUid}`]: {
+      name: name.trim(),
+      email: authEmail,
+      phone: phone.trim(),
+      assignedBusId: targetBusId,
+      status: USER_STATUS.ACTIVE,
+      authType: 'driver_id',
+      driverCode: displayCode,
+    },
+  };
+
+  if (targetBusId) {
+    updates[`buses/${targetBusId}/driverId`] = createdUid;
+  }
+
+  await update(ref(database), updates);
+  return { uid: createdUid, driverCode: displayCode };
 }
 
 /**
@@ -70,6 +172,7 @@ export async function authorizeUserAsDriver(
       phone: phone.trim(),
       assignedBusId: targetBusId,
       status: USER_STATUS.ACTIVE,
+      authType: 'email',
     },
   };
 
@@ -117,4 +220,3 @@ export async function updateDriver(uid, driverData, existingDriver, allBuses = [
 
   await update(ref(database), updates);
 }
-

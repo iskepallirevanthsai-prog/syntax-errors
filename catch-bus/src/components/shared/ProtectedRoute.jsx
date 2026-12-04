@@ -4,7 +4,7 @@ import LoadingSpinner from './LoadingSpinner';
 import { USER_STATUS } from '../../utils/constants';
 
 export default function ProtectedRoute({ allowedRoles = [], children }) {
-  const { user, emailVerified, profile, loading } = useAuth();
+  const { user, isVerifiedForAccess, profile, loading } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -15,7 +15,7 @@ export default function ProtectedRoute({ allowedRoles = [], children }) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  if (!emailVerified) {
+  if (!isVerifiedForAccess) {
     return <Navigate to="/verify-email" replace />;
   }
 

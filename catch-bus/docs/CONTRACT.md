@@ -73,6 +73,8 @@ users/{uid}
   email: string
   role: "admin" | "driver" | "student"
   status: "active" | "inactive" | "suspended"
+  authType?: "email" | "driver_id"   // "driver_id" for admin-issued Driver ID credentials
+  driverCode?: string                // e.g. "DRV-101" when authType === "driver_id"
 
 drivers/{uid}
   name: string
@@ -80,6 +82,8 @@ drivers/{uid}
   phone: string
   assignedBusId: string | null
   status: "active" | "inactive"
+  authType?: "email" | "driver_id"
+  driverCode?: string
 
 students/{uid}
   name: string
@@ -157,8 +161,8 @@ settings/college
 
 ## 4. Security Rules & Authorization Model (`database.rules.json`)
 
-1. **Email Verification Mandatory:** All operational reads and writes require `auth != null && auth.token.email_verified === true`.
-2. **Self-Registration Restricted:** New users registering via `/register` can ONLY create `users/{uid}` with `role: "student"` and `status: "active"`. Role escalation in `users/{uid}` is rejected by RTDB rules.
+1. **Email Verification Mandatory (with Admin-Issued Driver ID Exception):** Admins, Students, and Email-based Drivers require `auth != null && auth.token.email_verified === true`. Admin-provisioned Driver ID accounts (`users/{uid}/role === "driver"` and `authType === "driver_id"`) can only be created by a verified `admin` and are permitted operational driver access when `status === "active"`.
+2. **Self-Registration Restricted:** New users registering via `/register` can ONLY create `users/{uid}` with `role: "student"`, `status: "active"`, and no `authType` field. Role escalation in `users/{uid}` is rejected by RTDB rules.
 3. **Admin Initialization:** The initial administrator account must be created in Firebase Auth (or registered normally), verified, and manually assigned `"role": "admin"` inside `users/{uid}` via the Firebase Console.
 4. **Driver Authorization:** Drivers never self-register as drivers. An existing Admin promotes a verified user account to `role: "driver"`, creates `drivers/{uid}`, and assigns their UID to a bus.
 5. **Driver Write Scoping:** A driver can ONLY write `liveBuses/{busId}`, `trips/{busId}/{tripId}`, and `notifications/buses/{busId}/{notificationId}` when `buses/{busId}/driverId === auth.uid`.
@@ -182,6 +186,8 @@ const {
   loading,             // boolean
   isFirebaseConfigured,// boolean
   login,               // (email, password) => Promise<UserCredential>
+  loginWithDriverId,   // (driverId, password) => Promise<UserCredential>
+  isVerifiedForAccess, // boolean (emailVerified || admin-issued driver_id)
   registerStudent,     // ({ name, email, password, rollNumber }) => Promise<UserCredential>
   logout,              // () => Promise<void>
   resetPassword,       // (email) => Promise<void>

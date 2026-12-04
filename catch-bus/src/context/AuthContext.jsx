@@ -11,6 +11,7 @@ import {
 } from 'firebase/auth';
 import { onValue, ref, set } from 'firebase/database';
 import { auth, db, isFirebaseConfigured } from '../config/firebase';
+import { driverIdToAuthEmail } from '../services/driverService';
 import { ROLES, USER_STATUS } from '../utils/constants';
 
 export const AuthContext = createContext(null);
@@ -89,6 +90,16 @@ export function AuthProvider({ children }) {
     return cred;
   }, []);
 
+  const loginWithDriverId = useCallback(async (driverId, password) => {
+    if (!auth) throw new Error('Firebase is not configured.');
+    const authEmail = driverIdToAuthEmail(driverId);
+    const cred = await signInWithEmailAndPassword(auth, authEmail, password);
+    await reload(cred.user);
+    setUser(auth.currentUser);
+    setEmailVerified(Boolean(auth.currentUser?.emailVerified));
+    return cred;
+  }, []);
+
   const registerStudent = useCallback(async ({ name, email, password, rollNumber }) => {
     if (!auth || !db) throw new Error('Firebase is not configured.');
     const cleanName = name.trim();
@@ -149,14 +160,20 @@ export function AuthProvider({ children }) {
     return verified;
   }, []);
 
+  const isDriverIdAccount =
+    profile?.role === ROLES.DRIVER && profile?.authType === 'driver_id';
+  const isVerifiedForAccess = Boolean(emailVerified || isDriverIdAccount);
+
   const value = useMemo(
     () => ({
       user,
       emailVerified,
+      isVerifiedForAccess,
       profile,
       loading: loading || !authReady,
       isFirebaseConfigured,
       login,
+      loginWithDriverId,
       registerStudent,
       logout,
       resetPassword,
@@ -166,10 +183,12 @@ export function AuthProvider({ children }) {
     [
       user,
       emailVerified,
+      isVerifiedForAccess,
       profile,
       loading,
       authReady,
       login,
+      loginWithDriverId,
       registerStudent,
       logout,
       resetPassword,

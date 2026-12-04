@@ -8,7 +8,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { getDashboardPathByRole } from './LoginPage';
 
 export default function VerifyEmailPage() {
-  const { user, emailVerified, profile, loading, resendVerification, refreshAuthUser, logout } = useAuth();
+  const { user, isVerifiedForAccess, profile, loading, resendVerification, refreshAuthUser, logout } = useAuth();
   const navigate = useNavigate();
   const [checking, setChecking] = useState(false);
   const [resending, setResending] = useState(false);
@@ -19,10 +19,10 @@ export default function VerifyEmailPage() {
       navigate('/login', { replace: true });
       return;
     }
-    if (emailVerified && profile?.role) {
+    if (isVerifiedForAccess && profile?.role) {
       navigate(getDashboardPathByRole(profile.role), { replace: true });
     }
-  }, [user, emailVerified, profile, loading, navigate]);
+  }, [user, isVerifiedForAccess, profile, loading, navigate]);
 
   const handleCheck = async () => {
     setChecking(true);
