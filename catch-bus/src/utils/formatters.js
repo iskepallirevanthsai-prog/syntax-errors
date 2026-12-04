@@ -1,0 +1,101 @@
+import { LIVE_THRESHOLDS } from './constants';
+
+/**
+ * Determine live telemetry freshness: 'live' | 'stale' | 'offline'
+ */
+export function getLiveFreshness(lastUpdated) {
+  if (!lastUpdated || typeof lastUpdated !== 'number') {
+    return 'offline';
+  }
+  const ageMs = Date.now() - lastUpdated;
+  if (ageMs <= LIVE_THRESHOLDS.LIVE_MS) return 'live';
+  if (ageMs <= LIVE_THRESHOLDS.STALE_MS) return 'stale';
+  return 'offline';
+}
+
+/**
+ * Format Unix ms timestamp into concise human-readable relative time.
+ */
+export function formatRelativeTime(timestamp) {
+  if (!timestamp || typeof timestamp !== 'number') return 'Never';
+  const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
+  if (diffSec < 10) return 'Just now';
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
+/**
+ * Format Unix ms timestamp into localized date + time string.
+ */
+export function formatDateTime(timestamp) {
+  if (!timestamp || typeof timestamp !== 'number') return '—';
+  return new Intl.DateTimeFormat('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(timestamp));
+}
+
+/**
+ * Format duration between two Unix ms timestamps.
+ */
+export function formatDuration(startedAt, endedAt) {
+  if (!startedAt) return '—';
+  const end = endedAt || Date.now();
+  const totalMinutes = Math.max(0, Math.round((end - startedAt) / 60_000));
+  if (totalMinutes < 60) return `${totalMinutes} min`;
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+}
+
+/**
+ * Convert route stops object/map into an ordered array sorted by stop.order.
+ */
+export function normalizeStops(stopsObj) {
+  if (!stopsObj || typeof stopsObj !== 'object') return [];
+  return Object.entries(stopsObj)
+    .map(([id, stop]) => ({
+      id,
+      ...stop,
+      order: Number(stop?.order ?? 0),
+      latitude: Number(stop?.latitude ?? 0),
+      longitude: Number(stop?.longitude ?? 0),
+    }))
+    .sort((a, b) => a.order - b.order);
+}
+
+/**
+ * Calculate Haversine distance in kilometers between two coordinates.
+ */
+export function calculateDistanceKm(lat1, lon1, lat2, lon2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+/**
+ * Create a clean URL/RTDB-safe string ID prefix.
+ */
+export function slugifyId(prefix, label = '') {
+  const clean = String(label)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 18);
+  const rand = Math.random().toString(36).slice(2, 6);
+  return clean ? `${prefix}_${clean}_${rand}` : `${prefix}_${Date.now()}_${rand}`;
+}
+

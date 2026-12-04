@@ -1,0 +1,114 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "users": {
+      ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || (auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'))",
+        ".write": "auth != null && ((auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin') || (auth.uid === $uid && !data.exists() && newData.child('role').val() === 'student' && newData.child('status').val() === 'active') || (auth.uid === $uid && data.exists() && auth.token.email_verified === true && newData.child('role').val() === data.child('role').val() && newData.child('status').val() === data.child('status').val()))",
+        ".validate": "newData.hasChildren(['name', 'email', 'role', 'status']) && (newData.child('role').val() === 'admin' || newData.child('role').val() === 'driver' || newData.child('role').val() === 'student')"
+      }
+    },
+
+    "drivers": {
+      ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+      "$uid": {
+        ".read": "auth != null && auth.token.email_verified === true && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+        ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+        "name": {
+          ".read": "auth != null && auth.token.email_verified === true"
+        },
+        "assignedBusId": {
+          ".read": "auth != null && auth.token.email_verified === true"
+        },
+        "status": {
+          ".read": "auth != null && auth.token.email_verified === true"
+        }
+      }
+    },
+
+    "students": {
+      ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+      "$uid": {
+        ".read": "auth != null && auth.token.email_verified === true && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+        ".write": "auth != null && ((auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin') || (auth.uid === $uid && !data.exists() && newData.child('status').val() === 'active') || (auth.uid === $uid && data.exists() && auth.token.email_verified === true && newData.child('status').val() === data.child('status').val()))",
+        ".validate": "newData.hasChildren(['name', 'rollNumber', 'status'])"
+      }
+    },
+
+    "buses": {
+      ".read": "auth != null && auth.token.email_verified === true",
+      "$busId": {
+        ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+        ".validate": "newData.hasChildren(['busNumber', 'registrationNumber', 'capacity', 'status'])"
+      }
+    },
+
+    "routes": {
+      ".read": "auth != null && auth.token.email_verified === true",
+      "$routeId": {
+        ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+        ".validate": "newData.hasChildren(['name', 'origin', 'destination'])"
+      }
+    },
+
+    "liveBuses": {
+      ".read": "auth != null && auth.token.email_verified === true",
+      "$busId": {
+        ".write": "auth != null && auth.token.email_verified === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || (root.child('users').child(auth.uid).child('role').val() === 'driver' && root.child('buses').child($busId).child('driverId').val() === auth.uid))"
+      }
+    },
+
+    "trips": {
+      ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+      "$busId": {
+        ".read": "auth != null && auth.token.email_verified === true",
+        "$tripId": {
+          ".write": "auth != null && auth.token.email_verified === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || (root.child('users').child(auth.uid).child('role').val() === 'driver' && root.child('buses').child($busId).child('driverId').val() === auth.uid))"
+        }
+      }
+    },
+
+    "notifications": {
+      "global": {
+        ".read": "auth != null && auth.token.email_verified === true",
+        "$notificationId": {
+          ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin' && newData.child('senderId').val() === auth.uid",
+          ".validate": "newData.hasChildren(['senderId', 'senderRole', 'title', 'message', 'type', 'timestamp'])"
+        }
+      },
+      "buses": {
+        ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+        "$busId": {
+          ".read": "auth != null && auth.token.email_verified === true",
+          "$notificationId": {
+            ".write": "auth != null && auth.token.email_verified === true && newData.child('senderId').val() === auth.uid && (root.child('users').child(auth.uid).child('role').val() === 'admin' || (root.child('users').child(auth.uid).child('role').val() === 'driver' && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
+            ".validate": "newData.hasChildren(['senderId', 'senderRole', 'title', 'message', 'type', 'timestamp'])"
+          }
+        }
+      }
+    },
+
+    "waitingStatus": {
+      ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+      "$busId": {
+        ".read": "auth != null && auth.token.email_verified === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || (root.child('users').child(auth.uid).child('role').val() === 'driver' && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
+        "$uid": {
+          ".read": "auth != null && auth.token.email_verified === true && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || (root.child('users').child(auth.uid).child('role').val() === 'driver' && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
+          ".write": "auth != null && auth.token.email_verified === true && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin')"
+        }
+      }
+    },
+
+    "settings": {
+      "college": {
+        ".read": "auth != null && auth.token.email_verified === true",
+        ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+        ".validate": "newData.hasChildren(['name', 'latitude', 'longitude', 'address'])"
+      }
+    }
+  }
+}
+
