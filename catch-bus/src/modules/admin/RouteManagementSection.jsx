@@ -26,6 +26,7 @@ import {
   StatusIndicator,
 } from '../../components/shared';
 import { deleteRoute, saveRoute, toggleRouteStatus } from '../../services/routeService';
+import { useRoadRoute } from '../../hooks/useRoadRoute';
 import { ROUTE_STATUS } from '../../utils/constants';
 import {
   addMinutesToTime,
@@ -73,6 +74,7 @@ export default function RouteManagementSection({
   const [resolvingStop, setResolvingStop] = useState(false);
   const [saving, setSaving] = useState(false);
   const [membersModalRoute, setMembersModalRoute] = useState(null);
+  const [pickerCenter, setPickerCenter] = useState(null);
 
   const selectedRoute = useMemo(
     () => routes.find((r) => r.id === selectedRouteId) || routes[0] || null,
@@ -105,6 +107,7 @@ export default function RouteManagementSection({
       longitude: '',
     });
     setEditingStopIndex(null);
+    setPickerCenter(null);
     setIsEditing(true);
   };
 
@@ -126,6 +129,12 @@ export default function RouteManagementSection({
       longitude: '',
     });
     setEditingStopIndex(null);
+    const firstStop = route.orderedStops?.[0];
+    setPickerCenter(
+      firstStop && Number.isFinite(Number(firstStop.latitude)) && Number.isFinite(Number(firstStop.longitude))
+        ? [Number(firstStop.latitude), Number(firstStop.longitude)]
+        : null
+    );
     setIsEditing(true);
   };
 
@@ -187,6 +196,7 @@ export default function RouteManagementSection({
       return;
     }
     setGoogleMapsLink('');
+    setPickerCenter([parsed.lat, parsed.lng]);
     await handleMapClick(parsed);
   };
 
@@ -371,27 +381,44 @@ export default function RouteManagementSection({
 
   const activeStops = isEditing ? draft.stops : selectedRoute?.orderedStops || [];
 
-  const polylines = useMemo(() => {
+  const routeWaypoints = useMemo(() => {
     if (activeStops.length === 0) return [];
-    const pts = activeStops.map((s) => [Number(s.latitude), Number(s.longitude)]);
+    const pts = activeStops.map((s) => ({
+      latitude: Number(s.latitude),
+      longitude: Number(s.longitude),
+    }));
     if (
       collegeSettings &&
       Number.isFinite(Number(collegeSettings.latitude)) &&
       Number.isFinite(Number(collegeSettings.longitude))
     ) {
-      pts.push([Number(collegeSettings.latitude), Number(collegeSettings.longitude)]);
+      pts.push({
+        latitude: Number(collegeSettings.latitude),
+        longitude: Number(collegeSettings.longitude),
+      });
     }
-    return pts.length >= 2
-      ? [
-          {
-            id: 'schematic-route',
-            positions: pts,
-            color: '#2563EB',
-            dashed: true,
-          },
-        ]
-      : [];
+    return pts;
   }, [activeStops, collegeSettings]);
+
+  const roadRoute = useRoadRoute(routeWaypoints);
+
+  const polylines = useMemo(() => {
+    if (roadRoute.positions.length < 2) return [];
+    return [
+      {
+        id: 'route-road-line',
+        positions: roadRoute.positions,
+        color: '#2563EB',
+        dashed: !roadRoute.isRoadRouted,
+        isRoadRouted: roadRoute.isRoadRouted,
+      },
+    ];
+  }, [roadRoute.positions, roadRoute.isRoadRouted]);
+
+  const mapCenter = useMemo(() => {
+    if (isEditing && pickerCenter) return pickerCenter;
+    return [collegeSettings.latitude, collegeSettings.longitude];
+  }, [isEditing, pickerCenter, collegeSettings.latitude, collegeSettings.longitude]);
 
   const selectedPoint =
     isEditing &&
@@ -866,12 +893,13 @@ export default function RouteManagementSection({
           subtitle={
             isEditing
               ? 'Click anywhere on the map to capture location name, coordinates, time & annual fee'
-              : 'Showing ordered boarding stops and schematic termination at college campus'
+              : 'Showing ordered boarding stops along the road network to college campus'
           }
         >
           <Map
+            key={isEditing ? 'route-picker-map' : `route-preview-${selectedRoute?.id || 'none'}`}
             heightClass="h-[560px]"
-            center={[collegeSettings.latitude, collegeSettings.longitude]}
+            center={mapCenter}
             zoom={13}
             autoFit={!isEditing && activeStops.length > 0}
             stops={activeStops}

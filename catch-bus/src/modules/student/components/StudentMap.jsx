@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Crosshair, ExternalLink, LocateFixed, Radio } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Map, StatusIndicator } from '../../../components/shared';
+import { useRoadRoute } from '../../../hooks/useRoadRoute';
 import { TRACKING_MODE, TRIP_STATUS } from '../../../utils/constants';
 import { formatRelativeTime } from '../../../utils/formatters';
 import {
@@ -61,27 +62,39 @@ export default function StudentMap({
     }));
   }, [route?.orderedStops, assignedStop]);
 
-  const polylines = useMemo(() => {
+  const roadWaypoints = useMemo(() => {
     if (stops.length === 0) return [];
-    const pts = stops.map((s) => [Number(s.latitude), Number(s.longitude)]);
+    const pts = stops.map((s) => ({
+      latitude: Number(s.latitude),
+      longitude: Number(s.longitude),
+    }));
     if (
       college &&
       Number.isFinite(Number(college.latitude)) &&
       Number.isFinite(Number(college.longitude))
     ) {
-      pts.push([Number(college.latitude), Number(college.longitude)]);
+      pts.push({
+        latitude: Number(college.latitude),
+        longitude: Number(college.longitude),
+      });
     }
-    return pts.length >= 2
-      ? [
-          {
-            id: `student-route-${route?.id || 'line'}`,
-            positions: pts,
-            color: '#2563EB',
-            dashed: true,
-          },
-        ]
-      : [];
-  }, [stops, college, route?.id]);
+    return pts;
+  }, [stops, college]);
+
+  const roadRoute = useRoadRoute(roadWaypoints);
+
+  const polylines = useMemo(() => {
+    if (roadRoute.positions.length < 2) return [];
+    return [
+      {
+        id: `student-route-${route?.id || 'line'}`,
+        positions: roadRoute.positions,
+        color: '#2563EB',
+        dashed: !roadRoute.isRoadRouted,
+        isRoadRouted: roadRoute.isRoadRouted,
+      },
+    ];
+  }, [roadRoute.positions, roadRoute.isRoadRouted, route?.id]);
 
   const hasValidLiveCoords =
     liveBus &&
@@ -98,6 +111,7 @@ export default function StudentMap({
         longitude: Number(liveBus.longitude),
         freshness,
         tripStatus: liveBus.status,
+        heading: Number(liveBus.heading || 0),
         popupContent: (
           <div className="min-w-[180px] space-y-1 text-xs">
             <div className="flex items-center justify-between gap-2">
@@ -225,8 +239,8 @@ export default function StudentMap({
         key={`map-${bus?.id || 'none'}-${recenterNonce}`}
         heightClass={heightClass}
         center={center}
-        zoom={hasValidLiveCoords ? 14 : 13}
-        autoFit={focusTarget === 'auto'}
+        zoom={focusTarget === 'bus' || hasValidLiveCoords ? 16 : 13}
+        autoFit={focusTarget === 'auto' && !hasValidLiveCoords}
         buses={mapBuses}
         stops={stops}
         polylines={polylines}

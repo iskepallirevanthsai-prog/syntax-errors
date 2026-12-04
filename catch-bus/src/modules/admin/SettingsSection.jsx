@@ -23,6 +23,10 @@ export default function SettingsSection({ collegeSettings, feeSettings, users = 
   });
   const [saving, setSaving] = useState(false);
   const [gmapsUrl, setGmapsUrl] = useState('');
+  const [mapCenter, setMapCenter] = useState([
+    Number(collegeSettings?.latitude) || 17.385044,
+    Number(collegeSettings?.longitude) || 78.486671,
+  ]);
 
   const [feeForm, setFeeForm] = useState(feeSettings || DEFAULT_FEE_SETTINGS);
   const [savingFees, setSavingFees] = useState(false);
@@ -32,12 +36,15 @@ export default function SettingsSection({ collegeSettings, feeSettings, users = 
 
   useEffect(() => {
     if (collegeSettings) {
+      const nextLat = collegeSettings.latitude ?? 17.385044;
+      const nextLng = collegeSettings.longitude ?? 78.486671;
       setForm({
         name: collegeSettings.name || '',
-        latitude: collegeSettings.latitude ?? 17.385044,
-        longitude: collegeSettings.longitude ?? 78.486671,
+        latitude: nextLat,
+        longitude: nextLng,
         address: collegeSettings.address || '',
       });
+      setMapCenter([Number(nextLat), Number(nextLng)]);
     }
   }, [collegeSettings]);
 
@@ -83,6 +90,7 @@ export default function SettingsSection({ collegeSettings, feeSettings, users = 
       return;
     }
     setGmapsUrl('');
+    setMapCenter([parsed.lat, parsed.lng]);
     await handleMapClick(parsed);
   };
 
@@ -262,7 +270,7 @@ export default function SettingsSection({ collegeSettings, feeSettings, users = 
           </div>
           <Map
             heightClass="h-[460px]"
-            center={[Number(form.latitude) || 17.385, Number(form.longitude) || 78.486]}
+            center={mapCenter}
             zoom={14}
             college={{
               name: form.name || 'College Campus',

@@ -29,6 +29,7 @@ import {
   StatusIndicator,
 } from '../../components/shared';
 import { useAuth } from '../../hooks/useAuth';
+import { useRoadRoute } from '../../hooks/useRoadRoute';
 import {
   cleanupDailyBusNotifications,
   clearLiveBusTelemetry,
@@ -267,6 +268,72 @@ export default function DriverDashboard() {
     return pts;
   }, [route?.orderedStops, college]);
 
+  // Ordered stops + campus for road-following OSRM polyline
+  const roadWaypoints = useMemo(() => {
+    const stops = route?.orderedStops || [];
+    const pts = stops.map((s) => ({
+      latitude: Number(s.latitude),
+      longitude: Number(s.longitude),
+    }));
+    if (
+      college &&
+      Number.isFinite(Number(college.latitude)) &&
+      Number.isFinite(Number(college.longitude))
+    ) {
+      pts.push({
+        latitude: Number(college.latitude),
+        longitude: Number(college.longitude),
+      });
+    }
+    return pts;
+  }, [route?.orderedStops, college]);
+
+  const roadRoute = useRoadRoute(roadWaypoints);
+
+  // Build simulation track along real road geometry when available, falling back to routeWaypoints
+  const simTrack = useMemo(() => {
+    const stops = route?.orderedStops || [];
+    const rawPts =
+      roadRoute.isRoadRouted && roadRoute.positions.length >= 2
+        ? roadRoute.positions
+        : routeWaypoints.map((p) => [p.latitude, p.longitude]);
+
+    if (rawPts.length === 0) return [];
+    const maxSamples = 36;
+    const stride = Math.max(1, Math.floor(rawPts.length / maxSamples));
+    const sampled = rawPts.filter((_, idx) => idx % stride === 0 || idx === rawPts.length - 1);
+
+    return sampled.map(([lat, lng], idx) => {
+      const next = sampled[idx + 1] || sampled[idx];
+      const prev = sampled[Math.max(0, idx - 1)];
+      const refFrom = idx + 1 < sampled.length ? [lat, lng] : prev;
+      const refTo = idx + 1 < sampled.length ? next : [lat, lng];
+      const dLat = refTo[0] - refFrom[0];
+      const dLng = (refTo[1] - refFrom[1]) * Math.cos((lat * Math.PI) / 180);
+      const heading =
+        Math.abs(dLat) > 1e-7 || Math.abs(dLng) > 1e-7
+          ? Math.round(((Math.atan2(dLng, dLat) * 180) / Math.PI + 360) % 360)
+          : 0;
+
+      let nearestStopIndex = 0;
+      let bestDist = Infinity;
+      stops.forEach((s, sIdx) => {
+        const d = calculateDistanceKm(lat, lng, Number(s.latitude), Number(s.longitude));
+        if (Number.isFinite(d) && d < bestDist) {
+          bestDist = d;
+          nearestStopIndex = sIdx;
+        }
+      });
+
+      return {
+        latitude: lat,
+        longitude: lng,
+        heading,
+        stopIndex: nearestStopIndex,
+      };
+    });
+  }, [roadRoute.isRoadRouted, roadRoute.positions, routeWaypoints, route?.orderedStops]);
+
   // 4. Broadcast live location when trip is active (paused when holding at a stop!)
   useEffect(() => {
     if (!isTripActive || !assignedBusId) {
@@ -322,24 +389,25 @@ export default function DriverDashboard() {
       };
     }
 
-    // SIMULATION mode: step between waypoints every 3.5 seconds
+    // SIMULATION mode: step along road polyline (or waypoints) every 3.5 seconds
     const timer = setInterval(() => {
-      if (routeWaypoints.length === 0) return;
-      simStepRef.current = (simStepRef.current + 1) % routeWaypoints.length;
-      const wp = routeWaypoints[simStepRef.current];
+      const track = simTrack.length > 0 ? simTrack : routeWaypoints;
+      if (track.length === 0) return;
+      simStepRef.current = (simStepRef.current + 1) % track.length;
+      const wp = track[simStepRef.current];
       updateLiveTelemetry(assignedBusId, {
         latitude: wp.latitude,
         longitude: wp.longitude,
         speedKmh: 30,
-        heading: 90,
+        heading: Number.isFinite(wp.heading) ? wp.heading : 90,
         accuracy: 8,
-        currentStopIndex: wp.stopIndex,
+        currentStopIndex: wp.stopIndex ?? 0,
         trackingMode: TRACKING_MODE.SIMULATION,
       }).catch((err) => console.error('Simulation update failed:', err));
     }, 3500);
 
     return () => clearInterval(timer);
-  }, [isTripActive, isHolding, assignedBusId, trackingMode, routeWaypoints]);
+  }, [isTripActive, isHolding, assignedBusId, trackingMode, simTrack, routeWaypoints]);
 
   // 5. Automatic 500m Proximity & Arrival Notification Engine (works in LIVE_GPS & SIMULATION)
   const approachingStopInfo = useMemo(() => {
@@ -528,6 +596,7 @@ export default function DriverDashboard() {
     setBusyAction(true);
     try {
       const startPt =
+        simTrack[0] ||
         routeWaypoints[0] || {
           latitude: college.latitude,
           longitude: college.longitude,
@@ -642,16 +711,17 @@ export default function DriverDashboard() {
   };
 
   const mapPolylines = useMemo(() => {
-    if (routeWaypoints.length < 2) return [];
+    if (roadRoute.positions.length < 2) return [];
     return [
       {
         id: 'driver-route-line',
-        positions: routeWaypoints.map((p) => [p.latitude, p.longitude]),
+        positions: roadRoute.positions,
         color: '#2563EB',
-        dashed: true,
+        dashed: !roadRoute.isRoadRouted,
+        isRoadRouted: roadRoute.isRoadRouted,
       },
     ];
-  }, [routeWaypoints]);
+  }, [roadRoute.positions, roadRoute.isRoadRouted]);
 
   const mapBuses = useMemo(() => {
     if (
@@ -670,6 +740,7 @@ export default function DriverDashboard() {
         longitude: Number(liveBus.longitude),
         freshness: getLiveFreshness(liveBus.lastUpdated),
         tripStatus: liveBus.status,
+        heading: Number(liveBus.heading || 0),
         popupContent: (
           <div className="text-xs">
             <p className="font-bold text-[#0F172A]">Bus {bus.busNumber}</p>
@@ -1148,9 +1219,13 @@ export default function DriverDashboard() {
                 >
                   <Map
                     heightClass="h-[420px]"
-                    center={[college.latitude, college.longitude]}
-                    zoom={13}
-                    autoFit={routeWaypoints.length > 0 || mapBuses.length > 0}
+                    center={
+                      mapBuses.length > 0
+                        ? [mapBuses[0].latitude, mapBuses[0].longitude]
+                        : [college.latitude, college.longitude]
+                    }
+                    zoom={mapBuses.length > 0 ? 16 : 13}
+                    autoFit={mapBuses.length === 0 && routeWaypoints.length > 0}
                     buses={mapBuses}
                     stops={route?.orderedStops || []}
                     polylines={mapPolylines}

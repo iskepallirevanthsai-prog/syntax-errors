@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Navigation, Radio, Gauge, Crosshair } from 'lucide-react';
 import { Card, EmptyState, Map, StatusIndicator } from '../../components/shared';
+import { useRoadRoute } from '../../hooks/useRoadRoute';
 import { formatDateTime, formatRelativeTime, getLiveFreshness } from '../../utils/formatters';
 
 export default function LiveFleetSection({
@@ -65,6 +66,7 @@ export default function LiveFleetSection({
         longitude: Number(live.longitude),
         freshness,
         tripStatus: live.status,
+        heading: Number(live.heading || 0),
         popupContent: (
           <div className="min-w-[210px] space-y-1.5 text-xs">
             <div className="flex items-center justify-between gap-2">
@@ -96,17 +98,40 @@ export default function LiveFleetSection({
   }, [filteredEntries]);
 
   const selectedEntry = fleetEntries.find((e) => e.bus.id === selectedBusId) || null;
+  const selectedWaypoints = useMemo(() => {
+    const stops = selectedEntry?.route?.orderedStops || [];
+    if (stops.length === 0) return [];
+    const pts = stops.map((s) => ({
+      latitude: Number(s.latitude),
+      longitude: Number(s.longitude),
+    }));
+    if (
+      collegeSettings &&
+      Number.isFinite(Number(collegeSettings.latitude)) &&
+      Number.isFinite(Number(collegeSettings.longitude))
+    ) {
+      pts.push({
+        latitude: Number(collegeSettings.latitude),
+        longitude: Number(collegeSettings.longitude),
+      });
+    }
+    return pts;
+  }, [selectedEntry, collegeSettings]);
+
+  const roadRoute = useRoadRoute(selectedWaypoints);
+
   const selectedRoutePolylines = useMemo(() => {
-    if (!selectedEntry?.route?.orderedStops?.length) return [];
+    if (roadRoute.positions.length < 2) return [];
     return [
       {
-        id: selectedEntry.route.id,
-        positions: selectedEntry.route.orderedStops.map((s) => [s.latitude, s.longitude]),
+        id: selectedEntry?.route?.id || 'selected-fleet-route',
+        positions: roadRoute.positions,
         color: '#2563EB',
-        dashed: true,
+        dashed: !roadRoute.isRoadRouted,
+        isRoadRouted: roadRoute.isRoadRouted,
       },
     ];
-  }, [selectedEntry]);
+  }, [roadRoute.positions, roadRoute.isRoadRouted, selectedEntry?.route?.id]);
 
   const mapCenter =
     selectedEntry?.live &&
@@ -144,7 +169,7 @@ export default function LiveFleetSection({
         <Map
           heightClass="h-[540px]"
           center={mapCenter}
-          zoom={selectedEntry?.live ? 15 : 13}
+          zoom={selectedEntry?.live ? 16 : 13}
           autoFit={!selectedEntry && mapBuses.length > 0}
           buses={mapBuses}
           stops={selectedEntry?.route?.orderedStops || []}
