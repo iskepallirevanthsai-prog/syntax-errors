@@ -169,16 +169,24 @@ export async function updateMyWaitingStatus({
   stopId,
   tripId = null,
   isWaiting = true,
+  holdMinutes = 0,
 }) {
   const database = ensureDb();
   if (!busId || !uid || !stopId) {
     throw new Error('Bus and boarding stop must be selected first.');
   }
 
+  const parsedHold = Number(holdMinutes) || 0;
+  const isLate = Boolean(isWaiting && parsedHold > 0);
+  const holdUntil = isLate ? Date.now() + parsedHold * 60_000 : null;
+
   await set(ref(database, `waitingStatus/${busId}/${uid}`), {
     stopId,
     tripId: tripId || null,
     status: isWaiting ? WAITING_STATUS.WAITING : WAITING_STATUS.CANCELLED,
+    isLate,
+    holdMinutes: isLate ? parsedHold : 0,
+    holdUntil,
     updatedAt: serverTimestamp(),
   });
 }

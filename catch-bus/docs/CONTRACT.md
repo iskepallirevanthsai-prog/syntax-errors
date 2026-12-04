@@ -156,7 +156,10 @@ waitingStatus/{busId}/{uid}
   stopId: string
   tripId: string | null
   status: "WAITING" | "BOARDED" | "CANCELLED"
-  updatedAt: number            // Unix ms (serverTimestamp())
+  isLate?: boolean
+  holdMinutes?: number               // 1, 2, 5, or custom minutes (1–15)
+  holdUntil?: number | null          // Unix ms timestamp until hold expires
+  updatedAt: number                  // Unix ms (serverTimestamp())
 
 settings/college
   name: string

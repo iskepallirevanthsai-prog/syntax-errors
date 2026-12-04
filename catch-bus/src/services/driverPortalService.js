@@ -198,6 +198,7 @@ export async function sendDriverBusAlert({
   title,
   message,
   type = NOTIFICATION_TYPE.DELAY,
+  stopId = null,
   tripId = null,
 }) {
   const database = ensureDb();
@@ -208,7 +209,7 @@ export async function sendDriverBusAlert({
     title: title.trim(),
     message: message.trim(),
     type,
-    stopId: null,
+    stopId: stopId || null,
     tripId: tripId || null,
     timestamp: serverTimestamp(),
   });

@@ -65,6 +65,7 @@ export default function RouteManagementSection({
     latitude: '',
     longitude: '',
   });
+  const [editingStopIndex, setEditingStopIndex] = useState(null);
   const [resolvingStop, setResolvingStop] = useState(false);
   const [saving, setSaving] = useState(false);
   const [membersModalRoute, setMembersModalRoute] = useState(null);
@@ -99,6 +100,7 @@ export default function RouteManagementSection({
       latitude: '',
       longitude: '',
     });
+    setEditingStopIndex(null);
     setIsEditing(true);
   };
 
@@ -119,6 +121,7 @@ export default function RouteManagementSection({
       latitude: '',
       longitude: '',
     });
+    setEditingStopIndex(null);
     setIsEditing(true);
   };
 
@@ -208,28 +211,51 @@ export default function RouteManagementSection({
           );
 
     const newStop = {
-      id: slugifyId('stop', stopDraft.name),
+      id:
+        editingStopIndex !== null && draft.stops[editingStopIndex]?.id
+          ? draft.stops[editingStopIndex].id
+          : slugifyId('stop', stopDraft.name),
       name: stopDraft.name.trim(),
       latitude: lat,
       longitude: lng,
       scheduledTime: computedTime,
       annualFee: computedFee,
-      order: draft.stops.length + 1,
+      order: editingStopIndex !== null ? editingStopIndex + 1 : draft.stops.length + 1,
     };
 
-    const nextStops = [...draft.stops, newStop];
+    const nextStops =
+      editingStopIndex !== null
+        ? draft.stops.map((s, idx) => (idx === editingStopIndex ? newStop : s))
+        : [...draft.stops, newStop];
     const nextPreviewTime = addMinutesToTime(computedTime, 5);
 
     setDraft((prev) => ({
       ...prev,
       stops: nextStops,
     }));
+    setEditingStopIndex(null);
     setStopDraft({
       name: '',
       scheduledTime: nextPreviewTime,
       annualFee: '',
       latitude: '',
       longitude: '',
+    });
+    if (editingStopIndex !== null) {
+      toast.success(`Updated Stop #${editingStopIndex + 1}: ${newStop.name}`);
+    }
+  };
+
+  const startEditStop = (idx) => {
+    const stop = draft.stops[idx];
+    if (!stop) return;
+    setEditingStopIndex(idx);
+    setStopDraft({
+      name: stop.name || '',
+      scheduledTime: stop.scheduledTime || '07:30',
+      annualFee: stop.annualFee !== undefined ? String(stop.annualFee) : '',
+      latitude: String(stop.latitude ?? ''),
+      longitude: String(stop.longitude ?? ''),
     });
   };
 
@@ -469,12 +495,14 @@ export default function RouteManagementSection({
                   />
                 </div>
 
-                {/* Add Intermediate Stop Box */}
+                {/* Add / Edit Intermediate Stop Box */}
                 <div className="space-y-2.5 rounded-xl border border-blue-200 bg-blue-50/50 p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <p className="flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
                       <MapPin className="h-3.5 w-3.5 text-[#2563EB]" />
-                      Add Stop (Click map to auto-fill)
+                      {editingStopIndex !== null
+                        ? `Editing Stop #${editingStopIndex + 1} (or click map to move)`
+                        : 'Add Stop (Click map to auto-fill)'}
                     </p>
                     {resolvingStop && (
                       <span className="text-[11px] font-medium text-[#2563EB]">
@@ -536,16 +564,39 @@ export default function RouteManagementSection({
                     />
                   </div>
 
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    onClick={handleAddStop}
-                    className="w-full"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add Stop to Sequence
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={handleAddStop}
+                      className="flex-1"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {editingStopIndex !== null
+                        ? `Update Stop #${editingStopIndex + 1}`
+                        : 'Add Stop to Sequence'}
+                    </Button>
+                    {editingStopIndex !== null && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setEditingStopIndex(null);
+                          setStopDraft({
+                            name: '',
+                            scheduledTime: '07:30',
+                            annualFee: '',
+                            latitude: '',
+                            longitude: '',
+                          });
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Ordered Stop Sequence */}
@@ -598,6 +649,14 @@ export default function RouteManagementSection({
                             </p>
                           </div>
                           <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => startEditStop(idx)}
+                              className="rounded p-1 text-[#2563EB] hover:bg-blue-50"
+                              title="Edit stop"
+                            >
+                              <Edit2 className="h-3.5 w-3.5" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => moveStop(idx, -1)}

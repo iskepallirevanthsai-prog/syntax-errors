@@ -5,10 +5,12 @@ import {
   Bus,
   CheckCircle2,
   Clock,
+  Hand,
   IndianRupee,
   LogOut,
   MapPin,
   Navigation,
+  PauseCircle,
   Play,
   Radio,
   Send,
@@ -50,7 +52,19 @@ import {
   TRIP_STATUS,
   WAITING_STATUS,
 } from '../../utils/constants';
-import { formatCurrencyINR, formatRelativeTime, getLiveFreshness } from '../../utils/formatters';
+import {
+  calculateDistanceKm,
+  formatCurrencyINR,
+  formatRelativeTime,
+  getLiveFreshness,
+} from '../../utils/formatters';
+
+function formatCountdown(msRemaining) {
+  const sec = Math.max(0, Math.ceil(msRemaining / 1000));
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
 
 export default function DriverDashboard() {
   const { user, profile, logout } = useAuth();
@@ -68,6 +82,8 @@ export default function DriverDashboard() {
 
   const [trackingMode, setTrackingMode] = useState(TRACKING_MODE.SIMULATION);
   const [busyAction, setBusyAction] = useState(false);
+  const [holdState, setHoldState] = useState(null); // { stopId, stopName, until }
+  const [now, setNow] = useState(() => Date.now());
   const [alertForm, setAlertForm] = useState({
     type: NOTIFICATION_TYPE.DELAY,
     title: '',
@@ -77,6 +93,13 @@ export default function DriverDashboard() {
 
   const simStepRef = useRef(0);
   const gpsWatchRef = useRef(null);
+  const notifiedProximityRef = useRef(new Set());
+
+  // 1-second tick for active hold countdowns
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   // 1. Subscribe to driver record & college settings
   useEffect(() => {
@@ -88,7 +111,7 @@ export default function DriverDashboard() {
       console.error('[Driver Portal Error]', err);
       setPermError(
         err?.message ||
-        'Permission denied reading driver data. Ensure database.rules.json is published in Firebase Console.'
+          'Permission denied reading driver data. Ensure database.rules.json is published in Firebase Console.'
       );
       setLoading(false);
     };
@@ -177,14 +200,43 @@ export default function DriverDashboard() {
 
   const isTripActive = Boolean(activeTrip);
 
-  // Build ordered simulation waypoints (stops -> college campus)
+  // Auto-release driver's manual hold if timer expires
+  useEffect(() => {
+    if (holdState && now >= holdState.until) {
+      setHoldState(null);
+      toast.success(`Hold at ${holdState.stopName} completed — resuming route.`);
+    }
+  }, [holdState, now]);
+
+  const isHolding = Boolean(holdState && holdState.until > now);
+
+  // Build simulation waypoints: add a ~400m approach point before each stop so 500m alerts trigger naturally
   const routeWaypoints = useMemo(() => {
-    const pts = (route?.orderedStops || []).map((s, idx) => ({
-      latitude: Number(s.latitude),
-      longitude: Number(s.longitude),
-      stopIndex: idx,
-      name: s.name,
-    }));
+    const stops = route?.orderedStops || [];
+    const pts = [];
+
+    stops.forEach((s, idx) => {
+      const lat = Number(s.latitude);
+      const lng = Number(s.longitude);
+      if (idx > 0) {
+        const prev = stops[idx - 1];
+        const midLat = (Number(prev.latitude) + lat) / 2;
+        const midLng = (Number(prev.longitude) + lng) / 2;
+        pts.push({
+          latitude: midLat,
+          longitude: midLng,
+          stopIndex: idx,
+          name: `Approaching ${s.name}`,
+        });
+      }
+      pts.push({
+        latitude: lat,
+        longitude: lng,
+        stopIndex: idx,
+        name: s.name,
+      });
+    });
+
     if (
       college &&
       Number.isFinite(Number(college.latitude)) &&
@@ -193,14 +245,14 @@ export default function DriverDashboard() {
       pts.push({
         latitude: Number(college.latitude),
         longitude: Number(college.longitude),
-        stopIndex: pts.length,
+        stopIndex: stops.length,
         name: college.name || 'College Campus',
       });
     }
     return pts;
   }, [route?.orderedStops, college]);
 
-  // 4. Broadcast live location when trip is active
+  // 4. Broadcast live location when trip is active (paused when holding at a stop!)
   useEffect(() => {
     if (!isTripActive || !assignedBusId) {
       if (gpsWatchRef.current !== null && navigator.geolocation) {
@@ -208,6 +260,16 @@ export default function DriverDashboard() {
         gpsWatchRef.current = null;
       }
       return;
+    }
+
+    if (isHolding) {
+      // Keep live heartbeat stationary while driver holds at the stop
+      const holdTimer = setInterval(() => {
+        updateLiveTelemetry(assignedBusId, {
+          speedKmh: 0,
+        }).catch(() => {});
+      }, 3000);
+      return () => clearInterval(holdTimer);
     }
 
     if (trackingMode === TRACKING_MODE.LIVE_GPS) {
@@ -245,7 +307,7 @@ export default function DriverDashboard() {
       };
     }
 
-    // SIMULATION mode: step smoothly between route waypoints every 3 seconds
+    // SIMULATION mode: step between waypoints every 3.5 seconds
     const timer = setInterval(() => {
       if (routeWaypoints.length === 0) return;
       simStepRef.current = (simStepRef.current + 1) % routeWaypoints.length;
@@ -253,22 +315,156 @@ export default function DriverDashboard() {
       updateLiveTelemetry(assignedBusId, {
         latitude: wp.latitude,
         longitude: wp.longitude,
-        speedKmh: 32,
+        speedKmh: 30,
         heading: 90,
         accuracy: 8,
         currentStopIndex: wp.stopIndex,
         trackingMode: TRACKING_MODE.SIMULATION,
       }).catch((err) => console.error('Simulation update failed:', err));
-    }, 3000);
+    }, 3500);
 
     return () => clearInterval(timer);
-  }, [isTripActive, assignedBusId, trackingMode, routeWaypoints]);
+  }, [isTripActive, isHolding, assignedBusId, trackingMode, routeWaypoints]);
 
-  const waitingCount = useMemo(() => {
-    return Object.values(waitingMap).filter(
-      (w) => w?.status === WAITING_STATUS.WAITING
-    ).length;
-  }, [waitingMap]);
+  // 5. Automatic 500m Proximity & Arrival Notification Engine (works in LIVE_GPS & SIMULATION)
+  const approachingStopInfo = useMemo(() => {
+    if (
+      !isTripActive ||
+      !liveBus ||
+      !Number.isFinite(Number(liveBus.latitude)) ||
+      !Number.isFinite(Number(liveBus.longitude))
+    ) {
+      return null;
+    }
+
+    const stops = route?.orderedStops || [];
+    let nearest = null;
+    let minKm = Infinity;
+
+    stops.forEach((stop, idx) => {
+      const d = calculateDistanceKm(
+        Number(liveBus.latitude),
+        Number(liveBus.longitude),
+        Number(stop.latitude),
+        Number(stop.longitude)
+      );
+      if (Number.isFinite(d) && d < minKm) {
+        minKm = d;
+        nearest = { stop, index: idx, distanceKm: d };
+      }
+    });
+
+    return nearest;
+  }, [isTripActive, liveBus, route?.orderedStops]);
+
+  useEffect(() => {
+    if (
+      !isTripActive ||
+      !activeTrip?.id ||
+      !assignedBusId ||
+      !user?.uid ||
+      !bus ||
+      !liveBus ||
+      !Number.isFinite(Number(liveBus.latitude)) ||
+      !Number.isFinite(Number(liveBus.longitude))
+    ) {
+      return;
+    }
+
+    const stops = route?.orderedStops || [];
+    stops.forEach((stop, idx) => {
+      const distKm = calculateDistanceKm(
+        Number(liveBus.latitude),
+        Number(liveBus.longitude),
+        Number(stop.latitude),
+        Number(stop.longitude)
+      );
+
+      if (!Number.isFinite(distKm)) return;
+
+      // Within 500 meters (0.5 km) -> auto-notify students & faculty at this stop + update currentStopIndex
+      if (distKm <= 0.5) {
+        const approachKey = `${activeTrip.id}:${stop.id}:500m`;
+        if (!notifiedProximityRef.current.has(approachKey)) {
+          notifiedProximityRef.current.add(approachKey);
+          if (liveBus.currentStopIndex !== idx) {
+            updateLiveTelemetry(assignedBusId, { currentStopIndex: idx }).catch(() => {});
+          }
+          sendDriverBusAlert({
+            busId: assignedBusId,
+            senderId: user.uid,
+            stopId: stop.id,
+            tripId: activeTrip.id,
+            type: NOTIFICATION_TYPE.TRIP_UPDATE,
+            title: `Bus ${bus.busNumber} Approaching (500m): ${stop.name}`,
+            message: `Your bus is within 500m of ${stop.name}. Please be ready at your boarding stop.`,
+          }).catch((err) => console.error('500m alert error:', err));
+          toast.success(`Within 500m of ${stop.name} — commuters notified automatically!`);
+        }
+      }
+
+      // Within 100 meters (0.1 km) -> auto-notify arrival
+      if (distKm <= 0.1) {
+        const arrivedKey = `${activeTrip.id}:${stop.id}:arrived`;
+        if (!notifiedProximityRef.current.has(arrivedKey)) {
+          notifiedProximityRef.current.add(arrivedKey);
+          sendDriverBusAlert({
+            busId: assignedBusId,
+            senderId: user.uid,
+            stopId: stop.id,
+            tripId: activeTrip.id,
+            type: NOTIFICATION_TYPE.TRIP_UPDATE,
+            title: `Bus ${bus.busNumber} Arrived at ${stop.name}`,
+            message: `Bus ${bus.busNumber} has reached ${stop.name}.`,
+          }).catch((err) => console.error('Arrival alert error:', err));
+        }
+      }
+    });
+  }, [
+    isTripActive,
+    activeTrip?.id,
+    assignedBusId,
+    user?.uid,
+    bus,
+    liveBus,
+    route?.orderedStops,
+  ]);
+
+  // 6. Aggregate "Present / Coming" counts & Late Hold requests per stop
+  const { totalWaitingCount, waitingByStop, activeHoldRequests } = useMemo(() => {
+    const byStop = {};
+    const holds = [];
+    let total = 0;
+
+    Object.entries(waitingMap).forEach(([studentUid, w]) => {
+      if (!w || w.status !== WAITING_STATUS.WAITING) return;
+      if (activeTrip?.id && w.tripId && w.tripId !== activeTrip.id) return;
+
+      total += 1;
+      const sId = w.stopId || 'unknown';
+      if (!byStop[sId]) {
+        byStop[sId] = { presentCount: 0, maxHoldUntil: 0, holdCount: 0 };
+      }
+      byStop[sId].presentCount += 1;
+
+      if (w.isLate && w.holdUntil && w.holdUntil > now) {
+        byStop[sId].holdCount += 1;
+        byStop[sId].maxHoldUntil = Math.max(byStop[sId].maxHoldUntil, w.holdUntil);
+        holds.push({
+          uid: studentUid,
+          stopId: sId,
+          holdUntil: w.holdUntil,
+          holdMinutes: w.holdMinutes || 1,
+        });
+      }
+    });
+
+    return {
+      totalWaitingCount: total,
+      waitingByStop: byStop,
+      activeHoldRequests: holds,
+    };
+  }, [waitingMap, activeTrip?.id, now]);
 
   const handleStartTrip = async () => {
     if (!assignedBusId || !user?.uid) return;
@@ -280,6 +476,8 @@ export default function DriverDashboard() {
           longitude: college.longitude,
         };
       simStepRef.current = 0;
+      notifiedProximityRef.current = new Set();
+      setHoldState(null);
       await startBusTrip({
         busId: assignedBusId,
         driverId: user.uid,
@@ -288,7 +486,7 @@ export default function DriverDashboard() {
         longitude: startPt.longitude,
         trackingMode,
       });
-      toast.success('Trip started! Broadcasting live telemetry.');
+      toast.success('Trip started! 500m stop alerts & live tracking active.');
     } catch (err) {
       toast.error(err?.message || 'Unable to start trip.');
     } finally {
@@ -305,12 +503,33 @@ export default function DriverDashboard() {
         tripId: activeTrip.id,
         status: nextStatus,
       });
+      if (nextStatus === TRIP_STATUS.COMPLETED || nextStatus === TRIP_STATUS.CANCELLED) {
+        setHoldState(null);
+      }
       toast.success(`Trip status updated to ${nextStatus.replace('_', ' ')}.`);
     } catch (err) {
       toast.error(err?.message || 'Unable to update trip status.');
     } finally {
       setBusyAction(false);
     }
+  };
+
+  const handleHoldBusAtStop = (stop, holdUntilMs) => {
+    const targetUntil = holdUntilMs > now ? holdUntilMs : now + 2 * 60_000;
+    setHoldState({
+      stopId: stop.id,
+      stopName: stop.name,
+      until: targetUntil,
+    });
+    if (assignedBusId) {
+      updateLiveTelemetry(assignedBusId, { speedKmh: 0 }).catch(() => {});
+    }
+    toast.success(`Bus stopped & holding at ${stop.name}.`);
+  };
+
+  const handleResumeFromHold = () => {
+    setHoldState(null);
+    toast.success('Hold released — resuming route.');
   };
 
   const handleSendAlert = async (e) => {
@@ -326,7 +545,7 @@ export default function DriverDashboard() {
         type: alertForm.type,
         tripId: activeTrip?.id || null,
       });
-      toast.success('Alert sent to bus students & admin.');
+      toast.success('Alert sent to bus commuters & admin.');
       setAlertForm((p) => ({ ...p, title: '', message: '' }));
     } catch (err) {
       toast.error(err?.message || 'Unable to send alert.');
@@ -461,8 +680,9 @@ export default function DriverDashboard() {
             <EmptyState
               icon={Bus}
               title="No Bus Assigned Yet"
-              description={`Your driver account (${driverRecord?.driverCode || profile?.driverCode || user?.email
-                }) is active, but the Transport Administrator has not assigned a bus to you yet.`}
+              description={`Your driver account (${
+                driverRecord?.driverCode || profile?.driverCode || user?.email
+              }) is active, but the Transport Administrator has not assigned a bus to you yet.`}
             />
           </Card>
         ) : (
@@ -488,12 +708,16 @@ export default function DriverDashboard() {
               </Card>
 
               <Card>
-                <p className="text-xs font-medium text-slate-500">Students Waiting</p>
+                <p className="text-xs font-medium text-slate-500">Present / Coming</p>
                 <p className="mt-1 flex items-center gap-2 text-xl font-bold text-[#0F172A]">
                   <Users className="h-5 w-5 text-[#2563EB]" />
-                  {waitingCount}
+                  {totalWaitingCount}
                 </p>
-                <p className="mt-0.5 text-xs text-slate-500">At stops along route</p>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {activeHoldRequests.length > 0
+                    ? `${activeHoldRequests.length} late hold request(s)`
+                    : 'Confirmed at stops'}
+                </p>
               </Card>
 
               <Card>
@@ -503,10 +727,11 @@ export default function DriverDashboard() {
                   {formatCurrencyINR(driverRecord?.salary || 0)}
                 </p>
                 <span
-                  className={`mt-1 inline-block rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${driverRecord?.salaryStatus === 'paid'
+                  className={`mt-1 inline-block rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                    driverRecord?.salaryStatus === 'paid'
                       ? 'bg-emerald-50 text-[#16A34A]'
                       : 'bg-amber-50 text-amber-700'
-                    }`}
+                  }`}
                 >
                   {driverRecord?.salaryStatus === 'paid' ? 'Paid' : 'Pending'}
                 </span>
@@ -526,13 +751,71 @@ export default function DriverDashboard() {
               </Card>
             </div>
 
+            {/* Active Bus Hold / 500m Proximity Banner */}
+            {(isHolding || approachingStopInfo?.distanceKm <= 0.5 || activeHoldRequests.length > 0) && (
+              <div className="space-y-3">
+                {isHolding && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3.5 text-xs text-amber-950">
+                    <div className="flex items-center gap-2.5">
+                      <PauseCircle className="h-5 w-5 text-[#F59E0B]" />
+                      <div>
+                        <p className="font-bold">
+                          Bus Stopped &amp; Holding at {holdState.stopName}
+                        </p>
+                        <p className="mt-0.5 text-amber-800">
+                          Countdown remaining:{' '}
+                          <strong className="font-mono text-sm">
+                            {formatCountdown(holdState.until - now)}
+                          </strong>
+                        </p>
+                      </div>
+                    </div>
+                    <Button size="sm" variant="primary" onClick={handleResumeFromHold}>
+                      All Boarded — Resume Bus
+                    </Button>
+                  </div>
+                )}
+
+                {approachingStopInfo && approachingStopInfo.distanceKm <= 0.5 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-5 py-3 text-xs text-blue-950">
+                    <div className="flex items-center gap-2">
+                      <Radio className="h-4 w-4 animate-pulse text-[#2563EB]" />
+                      <span>
+                        <strong>
+                          Within {Math.round(approachingStopInfo.distanceKm * 1000)}m of Stop #
+                          {approachingStopInfo.index + 1}: {approachingStopInfo.stop.name}
+                        </strong>{' '}
+                        — students &amp; faculty automatically notified.
+                      </span>
+                    </div>
+                    {!isHolding && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          handleHoldBusAtStop(
+                            approachingStopInfo.stop,
+                            waitingByStop[approachingStopInfo.stop.id]?.maxHoldUntil ||
+                              now + 2 * 60_000
+                          )
+                        }
+                      >
+                        <PauseCircle className="h-3.5 w-3.5 text-amber-600" />
+                        Stop &amp; Wait Here
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Main Controls + Map */}
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
               {/* Left Controls */}
               <div className="space-y-6 lg:col-span-5">
                 <Card
                   title="Trip & Tracking Controls"
-                  subtitle="Broadcast live location to students and admin"
+                  subtitle="Broadcast live location & 500m stop alerts"
                 >
                   <div className="space-y-4">
                     <div>
@@ -543,20 +826,22 @@ export default function DriverDashboard() {
                         <button
                           type="button"
                           onClick={() => setTrackingMode(TRACKING_MODE.SIMULATION)}
-                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${trackingMode === TRACKING_MODE.SIMULATION
+                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                            trackingMode === TRACKING_MODE.SIMULATION
                               ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
                               : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                            }`}
+                          }`}
                         >
                           Simulation Mode
                         </button>
                         <button
                           type="button"
                           onClick={() => setTrackingMode(TRACKING_MODE.LIVE_GPS)}
-                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${trackingMode === TRACKING_MODE.LIVE_GPS
+                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                            trackingMode === TRACKING_MODE.LIVE_GPS
                               ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
                               : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                            }`}
+                          }`}
                         >
                           Live Device GPS
                         </button>
@@ -590,7 +875,9 @@ export default function DriverDashboard() {
                       <div className="space-y-2.5">
                         <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-medium text-emerald-900">
                           <Radio className="h-4 w-4 animate-pulse text-[#16A34A]" />
-                          Trip Active ({activeTrip.status}) — updating every few seconds
+                          {isHolding
+                            ? `Stopped / Holding (${formatCountdown(holdState.until - now)})`
+                            : `Trip Active (${activeTrip.status}) — auto-notifying within 500m`}
                         </div>
 
                         <div className="grid grid-cols-2 gap-2">
@@ -648,7 +935,7 @@ export default function DriverDashboard() {
                 {/* Send Bus Alert */}
                 <Card
                   title="Send Bus Alert"
-                  subtitle={`Broadcast to students riding Bus ${bus.busNumber}`}
+                  subtitle={`Broadcast to commuters riding Bus ${bus.busNumber}`}
                 >
                   <form onSubmit={handleSendAlert} className="space-y-3">
                     <select
@@ -721,7 +1008,7 @@ export default function DriverDashboard() {
                   )}
                 </Card>
 
-                {/* Driver Recent Trips with Delete for Finished Trips */}
+                {/* Driver Recent Trips */}
                 {trips.length > 0 && (
                   <Card title={`Recent Trips (${trips.length})`}>
                     <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
@@ -734,13 +1021,11 @@ export default function DriverDashboard() {
                             key={trip.id}
                             className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
                           >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <StatusIndicator status={trip.status} />
-                                <span className="text-[11px] text-slate-400">
-                                  {formatRelativeTime(trip.startedAt)}
-                                </span>
-                              </div>
+                            <div className="flex items-center gap-2">
+                              <StatusIndicator status={trip.status} />
+                              <span className="text-[11px] text-slate-400">
+                                {formatRelativeTime(trip.startedAt)}
+                              </span>
                             </div>
                             {canDelete && (
                               <button
@@ -760,7 +1045,7 @@ export default function DriverDashboard() {
                 )}
               </div>
 
-              {/* Right Map & Stops */}
+              {/* Right Map & Per-Stop Present + Hold Controls */}
               <div className="space-y-6 lg:col-span-7">
                 <Card
                   title="Live Route Map"
@@ -783,32 +1068,101 @@ export default function DriverDashboard() {
                   />
                 </Card>
 
-                <Card title={`Route Stops (${route?.orderedStops?.length || 0})`}>
+                <Card
+                  title={`Route Stops — Present & Hold Requests (${route?.orderedStops?.length || 0})`}
+                  subtitle="See how many students/faculty are waiting at each point and hold the bus if requested"
+                >
                   {!route?.orderedStops?.length ? (
                     <p className="text-xs text-slate-500">
                       No stops configured on this bus&apos;s route yet.
                     </p>
                   ) : (
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                      {route.orderedStops.map((stop, idx) => (
-                        <div
-                          key={stop.id}
-                          className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
-                        >
-                          <div className="flex items-center gap-2">
-                            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#2563EB] text-[11px] font-bold text-white">
-                              {stop.order ?? idx + 1}
-                            </span>
-                            <div>
-                              <p className="font-semibold text-[#0F172A]">{stop.name}</p>
-                              <p className="text-[11px] text-slate-400">
-                                Pickup: {stop.scheduledTime || '—'}
-                              </p>
+                    <div className="space-y-2.5">
+                      {route.orderedStops.map((stop, idx) => {
+                        const info = waitingByStop[stop.id] || {
+                          presentCount: 0,
+                          holdCount: 0,
+                          maxHoldUntil: 0,
+                        };
+                        const hasHoldRequest = info.holdCount > 0 && info.maxHoldUntil > now;
+                        const isCurrentlyHeldHere =
+                          isHolding && holdState?.stopId === stop.id;
+
+                        return (
+                          <div
+                            key={stop.id}
+                            className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs ${
+                              isCurrentlyHeldHere
+                                ? 'border-amber-300 bg-amber-50'
+                                : hasHoldRequest
+                                ? 'border-red-200 bg-red-50/50'
+                                : 'border-slate-200 bg-white'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-[11px] font-bold text-white">
+                                {stop.order ?? idx + 1}
+                              </span>
+                              <div>
+                                <p className="font-semibold text-[#0F172A]">{stop.name}</p>
+                                <p className="text-[11px] text-slate-400">
+                                  Pickup: {stop.scheduledTime || '—'}
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                  info.presentCount > 0
+                                    ? 'bg-emerald-50 text-[#16A34A]'
+                                    : 'bg-slate-100 text-slate-500'
+                                }`}
+                              >
+                                <Hand className="h-3 w-3" />
+                                {info.presentCount} Present
+                              </span>
+
+                              {hasHoldRequest && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                                  <Clock className="h-3 w-3" />
+                                  Late Hold ({formatCountdown(info.maxHoldUntil - now)})
+                                </span>
+                              )}
+
+                              {isTripActive && (
+                                isCurrentlyHeldHere ? (
+                                  <Button
+                                    size="sm"
+                                    variant="primary"
+                                    onClick={handleResumeFromHold}
+                                  >
+                                    Resume
+                                  </Button>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    variant={hasHoldRequest ? 'danger' : 'secondary'}
+                                    onClick={() =>
+                                      handleHoldBusAtStop(
+                                        stop,
+                                        hasHoldRequest
+                                          ? info.maxHoldUntil
+                                          : now + 2 * 60_000
+                                      )
+                                    }
+                                  >
+                                    <PauseCircle className="h-3.5 w-3.5" />
+                                    {hasHoldRequest ? 'Stop & Hold' : 'Stop Here'}
+                                  </Button>
+                                )
+                              )}
+
+                              <MapPin className="hidden h-3.5 w-3.5 text-slate-300 sm:inline" />
                             </div>
                           </div>
-                          <MapPin className="h-3.5 w-3.5 text-slate-400" />
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </Card>

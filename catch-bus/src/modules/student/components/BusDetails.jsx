@@ -47,8 +47,23 @@ export default function BusDetails({
             : 'OFFLINE',
       };
 
+  const isWithin500m =
+    Boolean(isTripActive) &&
+    arrival.distanceKm !== null &&
+    arrival.distanceKm <= 0.5 &&
+    arrival.status !== 'STOP_PASSED';
+
   return (
     <Card className="overflow-hidden">
+      {isWithin500m && (
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-950">
+          <Radio className="h-4 w-4 animate-pulse text-[#16A34A]" />
+          <span>
+            Bus {bus?.busNumber} is within 500m ({formatDistance(arrival.distanceKm)} away)!
+            Please head to {assignedStop?.name} now.
+          </span>
+        </div>
+      )}
       {/* Top Status Banner */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <div className="flex items-center gap-3">

@@ -92,3 +92,5 @@ export async function deleteRoute(routeId, allBuses = []) {
     }
   });
   await update(ref(database), updates);
+}
+
