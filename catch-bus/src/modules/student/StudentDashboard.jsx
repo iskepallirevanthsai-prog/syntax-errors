@@ -240,6 +240,7 @@ export default function StudentDashboard() {
               assignedStop={assignedStop}
               assignedStopIndex={assignedStopIndex}
               driverName={driverName}
+              studentRecord={studentRecord}
               liveBus={liveBus}
               freshness={freshness}
             />
@@ -313,6 +314,7 @@ export default function StudentDashboard() {
               assignedStop={assignedStop}
               assignedStopIndex={assignedStopIndex}
               driverName={driverName}
+              studentRecord={studentRecord}
               liveBus={liveBus}
               freshness={freshness}
             />

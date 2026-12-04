@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
-import { MapPin, Save, ShieldCheck, UserCog } from 'lucide-react';
+import { IndianRupee, MapPin, Save, ShieldCheck, UserCog } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button, Card, Map, StatusIndicator } from '../../components/shared';
 import { useAuth } from '../../hooks/useAuth';
-import { saveCollegeSettings, updateUserRoleAccess } from '../../services/settingsService';
+import {
+  DEFAULT_FEE_SETTINGS,
+  saveCollegeSettings,
+  saveFeeSettings,
+  updateUserRoleAccess,
+} from '../../services/settingsService';
 import { ROLES, USER_STATUS } from '../../utils/constants';
 import { reverseGeocodeLocation } from '../../utils/geocode';
 
-export default function SettingsSection({ collegeSettings, users = [] }) {
+export default function SettingsSection({ collegeSettings, feeSettings, users = [] }) {
   const { user: currentUser } = useAuth();
   const [form, setForm] = useState({
     name: collegeSettings?.name || '',
@@ -16,6 +21,9 @@ export default function SettingsSection({ collegeSettings, users = [] }) {
     address: collegeSettings?.address || '',
   });
   const [saving, setSaving] = useState(false);
+
+  const [feeForm, setFeeForm] = useState(feeSettings || DEFAULT_FEE_SETTINGS);
+  const [savingFees, setSavingFees] = useState(false);
 
   const [selectedUid, setSelectedUid] = useState('');
   const [grantingAdmin, setGrantingAdmin] = useState(false);
@@ -30,6 +38,12 @@ export default function SettingsSection({ collegeSettings, users = [] }) {
       });
     }
   }, [collegeSettings]);
+
+  useEffect(() => {
+    if (feeSettings) {
+      setFeeForm(feeSettings);
+    }
+  }, [feeSettings]);
 
   const adminUsers = useMemo(
     () => users.filter((u) => u.role === ROLES.ADMIN),
@@ -71,6 +85,28 @@ export default function SettingsSection({ collegeSettings, users = [] }) {
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSaveFees = async (e) => {
+    e.preventDefault();
+    setSavingFees(true);
+    try {
+      await saveFeeSettings(feeForm);
+      toast.success('Annual transport fee policy saved!');
+    } catch (err) {
+      toast.error(err?.message || 'Unable to save fee settings.');
+    } finally {
+      setSavingFees(false);
+    }
+  };
+
+  const handleZoneChange = (idx, field, val) => {
+    setFeeForm((prev) => ({
+      ...prev,
+      zones: (prev.zones || []).map((z, i) =>
+        i === idx ? { ...z, [field]: val } : z
+      ),
+    }));
   };
 
   const handleGrantAdmin = async (e) => {
@@ -172,7 +208,7 @@ export default function SettingsSection({ collegeSettings, users = [] }) {
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#16A34A]" />
               <span>
                 Stored at <code className="font-mono">settings/college</code> in Firebase Realtime
-                Database. Admin write access enforced by security rules.
+                Database.
               </span>
             </div>
 
@@ -210,6 +246,137 @@ export default function SettingsSection({ collegeSettings, users = [] }) {
         </Card>
       </div>
 
+      {/* Annual Bus Fee Policy (By Location Distance or Set of Locations / Zones) */}
+      <Card
+        title="Annual Transport Fee Policy"
+        subtitle="Configure how annual student/faculty bus fees are calculated by boarding location"
+      >
+        <form onSubmit={handleSaveFees} className="space-y-4">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() =>
+                setFeeForm((p) => ({ ...p, mode: 'location_distance' }))
+              }
+              className={`rounded-xl border p-3.5 text-left transition-all ${
+                feeForm.mode === 'location_distance'
+                  ? 'border-[#2563EB] bg-blue-50/70 ring-2 ring-[#2563EB]/20'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
+              }`}
+            >
+              <p className="text-xs font-bold text-[#0F172A]">
+                Option 1: Auto-Calculate by Stop Distance
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Base annual fee + per-km rate from boarding stop to college campus.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFeeForm((p) => ({ ...p, mode: 'location_zones' }))}
+              className={`rounded-xl border p-3.5 text-left transition-all ${
+                feeForm.mode === 'location_zones'
+                  ? 'border-[#2563EB] bg-blue-50/70 ring-2 ring-[#2563EB]/20'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
+              }`}
+            >
+              <p className="text-xs font-bold text-[#0F172A]">
+                Option 2: Set of Locations (Fee Zones / Slabs)
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Fixed annual fee slabs by distance zone (plus per-stop overrides in Route Editor).
+              </p>
+            </button>
+          </div>
+
+          {feeForm.mode === 'location_distance' ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Base Annual Fee (₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={feeForm.baseAnnualFee}
+                  onChange={(e) =>
+                    setFeeForm((p) => ({ ...p, baseAnnualFee: e.target.value }))
+                  }
+                  className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">
+                  Rate per Km (₹ / year)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={feeForm.ratePerKmAnnual}
+                  onChange={(e) =>
+                    setFeeForm((p) => ({ ...p, ratePerKmAnnual: e.target.value }))
+                  }
+                  className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                />
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {(feeForm.zones || []).map((zone, idx) => (
+                <div
+                  key={zone.id || idx}
+                  className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-3"
+                >
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      Location Set / Zone Name
+                    </label>
+                    <input
+                      type="text"
+                      value={zone.name}
+                      onChange={(e) => handleZoneChange(idx, 'name', e.target.value)}
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      Max Radius (km)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={zone.maxKm}
+                      onChange={(e) => handleZoneChange(idx, 'maxKm', e.target.value)}
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      Annual Fee (₹)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={zone.annualFee}
+                      onChange={(e) => handleZoneChange(idx, 'annualFee', e.target.value)}
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="flex justify-end">
+            <Button type="submit" loading={savingFees}>
+              <IndianRupee className="h-4 w-4" />
+              Save Annual Fee Settings
+            </Button>
+          </div>
+        </form>
+      </Card>
+
       {/* Administrator Access Delegation */}
       <Card
         title="Administrator Access Management"
@@ -241,7 +408,7 @@ export default function SettingsSection({ collegeSettings, users = [] }) {
             </div>
             <p className="text-[11px] text-slate-500">
               The account owner must verify their email via <code>/verify-email</code> before
-              accessing <code>/admin</code>. To authorize drivers, use the Driver Management tab.
+              accessing <code>/admin</code>.
             </p>
           </form>
 

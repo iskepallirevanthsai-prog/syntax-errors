@@ -33,7 +33,7 @@
       ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
       "$uid": {
         ".read": "auth != null && auth.token.email_verified === true && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin')",
-        ".write": "auth != null && ((auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin') || (auth.uid === $uid && !data.exists() && newData.child('status').val() === 'active') || (auth.uid === $uid && data.exists() && auth.token.email_verified === true && newData.child('status').val() === data.child('status').val()))",
+        ".write": "auth != null && ((auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin') || (auth.uid === $uid && !data.exists() && newData.child('status').val() === 'active' && !newData.child('paidAmount').exists() && !newData.child('feeStatus').exists()) || (auth.uid === $uid && data.exists() && auth.token.email_verified === true && newData.child('status').val() === data.child('status').val() && (!newData.child('paidAmount').exists() || newData.child('paidAmount').val() === data.child('paidAmount').val()) && (!newData.child('feeStatus').exists() || newData.child('feeStatus').val() === data.child('feeStatus').val())))",
         ".validate": "newData.hasChildren(['name', 'rollNumber', 'status'])"
       }
     },
@@ -107,6 +107,10 @@
         ".read": "auth != null && (auth.token.email_verified === true || (root.child('users').child(auth.uid).child('role').val() === 'driver' && root.child('users').child(auth.uid).child('authType').val() === 'driver_id')) && root.child('users').child(auth.uid).child('status').val() === 'active'",
         ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
         ".validate": "newData.hasChildren(['name', 'latitude', 'longitude', 'address'])"
+      },
+      "fees": {
+        ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('status').val() === 'active'",
+        ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'"
       }
     }
   }

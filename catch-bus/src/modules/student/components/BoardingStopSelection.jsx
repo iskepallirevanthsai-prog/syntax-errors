@@ -3,6 +3,7 @@ import { Bus, Check, Clock, LocateFixed, MapPin, Search, Sparkles } from 'lucide
 import toast from 'react-hot-toast';
 import { Button, EmptyState } from '../../../components/shared';
 import { calculateDistanceKm, formatDistance } from '../utils/calculateDistance';
+import { formatCurrencyINR } from '../../../utils/formatters';
 import { reverseGeocodeLocation } from '../../../utils/geocode';
 
 export default function BoardingStopSelection({
@@ -66,11 +67,11 @@ export default function BoardingStopSelection({
     const list = Array.from(groups.values()).map((grp) => {
       const distanceKm = userCoords
         ? calculateDistanceKm(
-            userCoords.lat,
-            userCoords.lng,
-            grp.latitude,
-            grp.longitude
-          )
+          userCoords.lat,
+          userCoords.lng,
+          grp.latitude,
+          grp.longitude
+        )
         : null;
       return { ...grp, distanceKm };
     });
@@ -247,13 +248,12 @@ export default function BoardingStopSelection({
           <p className="mt-0.5 text-[11px] text-emerald-900">
             {nearestRecommendation.options.length > 0
               ? `Suggested Buses: ${nearestRecommendation.options
-                  .map(
-                    (o) =>
-                      `${o.bus.busNumber} (${o.route.name} • ${
-                        o.stop.scheduledTime || o.bus.departureTime || '—'
-                      })`
-                  )
-                  .join('  |  ')}`
+                .map(
+                  (o) =>
+                    `${o.bus.busNumber} (${o.route.name} • ${o.stop.scheduledTime || o.bus.departureTime || '—'
+                    })`
+                )
+                .join('  |  ')}`
               : 'Route configured, awaiting Admin bus assignment.'}
           </p>
         </div>
@@ -291,11 +291,10 @@ export default function BoardingStopSelection({
                     onSelectPair('', '');
                   }
                 }}
-                className={`flex items-center justify-between gap-2 rounded-xl border p-3 text-left transition-all ${
-                  isSelected
-                    ? 'border-[#2563EB] bg-blue-50/70 ring-2 ring-[#2563EB]/20'
-                    : 'border-slate-200 bg-white hover:border-slate-300'
-                }`}
+                className={`flex items-center justify-between gap-2 rounded-xl border p-3 text-left transition-all ${isSelected
+                  ? 'border-[#2563EB] bg-blue-50/70 ring-2 ring-[#2563EB]/20'
+                  : 'border-slate-200 bg-white hover:border-slate-300'
+                  }`}
               >
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
@@ -310,16 +309,14 @@ export default function BoardingStopSelection({
                   </div>
                   <p className="mt-0.5 text-[11px] text-slate-500">
                     {loc.options.length > 0
-                      ? `${loc.options.length} ${
-                          loc.options.length === 1 ? 'bus serves' : 'buses serve'
-                        } this stop`
+                      ? `${loc.options.length} ${loc.options.length === 1 ? 'bus serves' : 'buses serve'
+                      } this stop`
                       : `On route (${loc.pendingRoutes[0]?.route?.name}) — bus pending`}
                   </p>
                 </div>
                 <MapPin
-                  className={`h-4 w-4 shrink-0 ${
-                    isSelected ? 'text-[#2563EB]' : 'text-slate-400'
-                  }`}
+                  className={`h-4 w-4 shrink-0 ${isSelected ? 'text-[#2563EB]' : 'text-slate-400'
+                    }`}
                 />
               </button>
             );
@@ -353,11 +350,10 @@ export default function BoardingStopSelection({
                     key={`${bus.id}-${stop.id}`}
                     type="button"
                     onClick={() => onSelectPair(bus.id, stop.id)}
-                    className={`flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition-all ${
-                      isChosen
-                        ? 'border-[#2563EB] bg-white ring-2 ring-[#2563EB]/25'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
+                    className={`flex w-full items-center justify-between gap-3 rounded-xl border p-3 text-left transition-all ${isChosen
+                      ? 'border-[#2563EB] bg-white ring-2 ring-[#2563EB]/25'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -369,11 +365,19 @@ export default function BoardingStopSelection({
                           {route.name}
                         </span>
                       </div>
-                      <p className="mt-1 flex items-center gap-2 text-[11px] text-slate-500">
+                      <p className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
                         <span className="inline-flex items-center gap-1 font-medium text-[#16A34A]">
                           <Clock className="h-3 w-3" />
                           Pickup: {stop.scheduledTime || bus.departureTime || '—'}
                         </span>
+                        {Number(stop.annualFee) > 0 && (
+                          <>
+                            <span>•</span>
+                            <span className="font-semibold text-[#0F172A]">
+                              Annual Fee: {formatCurrencyINR(stop.annualFee)}
+                            </span>
+                          </>
+                        )}
                         <span>•</span>
                         <span className="truncate">
                           {route.origin} → {route.destination}

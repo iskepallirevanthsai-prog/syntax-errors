@@ -4,6 +4,7 @@ import {
   Bus,
   GraduationCap,
   Hash,
+  IndianRupee,
   LogOut,
   Mail,
   MapPin,
@@ -13,6 +14,7 @@ import {
   User,
 } from 'lucide-react';
 import { Button, Card, StatusIndicator } from '../../../components/shared';
+import { formatCurrencyINR } from '../../../utils/formatters';
 
 export default function StudentProfile({
   user,
@@ -26,6 +28,12 @@ export default function StudentProfile({
   onLogout,
 }) {
   const isFaculty = studentRecord?.passengerType === 'faculty';
+  const annualFee =
+    studentRecord?.annualFee !== undefined && studentRecord?.annualFee !== null
+      ? Number(studentRecord.annualFee)
+      : Number(assignedStop?.annualFee || 0);
+  const paidAmount = Math.max(0, Number(studentRecord?.paidAmount || 0));
+  const pendingAmount = Math.max(0, annualFee - paidAmount);
 
   return (
     <div className="space-y-4">
@@ -124,6 +132,36 @@ export default function StudentProfile({
                   ? `${assignedStop.name} (Scheduled pickup: ${assignedStop.scheduledTime || '—'})`
                   : 'Not selected'}
               </p>
+            </div>
+
+            <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 sm:col-span-2">
+              <p className="flex items-center gap-1.5 text-blue-800">
+                <IndianRupee className="h-3.5 w-3.5" /> Annual Transport Fee Summary
+              </p>
+              <div className="mt-2 grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-lg bg-white p-2">
+                  <p className="text-[10px] text-slate-500">Annual Fee</p>
+                  <p className="text-sm font-bold text-[#0F172A]">
+                    {formatCurrencyINR(annualFee)}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-white p-2">
+                  <p className="text-[10px] text-slate-500">Paid</p>
+                  <p className="text-sm font-bold text-[#16A34A]">
+                    {formatCurrencyINR(paidAmount)}
+                  </p>
+                </div>
+                <div className="rounded-lg bg-white p-2">
+                  <p className="text-[10px] text-slate-500">Pending</p>
+                  <p
+                    className={`text-sm font-bold ${
+                      pendingAmount > 0 ? 'text-[#DC2626]' : 'text-[#16A34A]'
+                    }`}
+                  >
+                    {formatCurrencyINR(pendingAmount)}
+                  </p>
+                </div>
+              </div>
             </div>
           </div>
 

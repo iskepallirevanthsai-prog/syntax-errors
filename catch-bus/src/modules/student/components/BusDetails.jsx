@@ -1,7 +1,7 @@
-import { Bus, Clock, MapPin, Navigation, Radio, UserCheck } from 'lucide-react';
+import { Bus, Clock, IndianRupee, MapPin, Navigation, Radio, UserCheck } from 'lucide-react';
 import { Card, StatusIndicator } from '../../../components/shared';
 import { TRACKING_MODE, TRIP_STATUS } from '../../../utils/constants';
-import { formatRelativeTime } from '../../../utils/formatters';
+import { formatCurrencyINR, formatRelativeTime } from '../../../utils/formatters';
 import {
   computeArrivalEstimate,
   formatDistance,
@@ -13,6 +13,7 @@ export default function BusDetails({
   assignedStop,
   assignedStopIndex,
   driverName,
+  studentRecord,
   liveBus,
   freshness,
 }) {
@@ -126,7 +127,7 @@ export default function BusDetails({
       </div>
 
       {/* Metadata Row */}
-      <div className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600 sm:grid-cols-3">
+      <div className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600 sm:grid-cols-2 lg:grid-cols-4">
         <div className="flex items-center gap-2">
           <MapPin className="h-4 w-4 shrink-0 text-[#2563EB]" />
           <span className="truncate">
@@ -146,6 +147,24 @@ export default function BusDetails({
           <UserCheck className="h-4 w-4 shrink-0 text-slate-500" />
           <span className="truncate">
             <strong>Driver:</strong> {driverName || 'Assigned'}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <IndianRupee className="h-4 w-4 shrink-0 text-amber-600" />
+          <span className="truncate">
+            <strong>Annual Fee:</strong>{' '}
+            {(() => {
+              const fee =
+                studentRecord?.annualFee !== undefined && studentRecord?.annualFee !== null
+                  ? Number(studentRecord.annualFee)
+                  : Number(assignedStop?.annualFee || 0);
+              const paid = Math.max(0, Number(studentRecord?.paidAmount || 0));
+              const pending = Math.max(0, fee - paid);
+              return pending > 0
+                ? `${formatCurrencyINR(fee)} (${formatCurrencyINR(pending)} pending)`
+                : `${formatCurrencyINR(fee)} (Paid)`;
+            })()}
           </span>
         </div>
       </div>

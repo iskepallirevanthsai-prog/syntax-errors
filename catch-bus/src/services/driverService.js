@@ -63,7 +63,15 @@ export function subscribeUsers(callback, onError) {
  * Uses a secondary Firebase Auth instance so the current Admin stays signed in.
  */
 export async function createDriverWithId(
-  { driverId, password, name, phone, assignedBusId = null },
+  {
+    driverId,
+    password,
+    name,
+    phone,
+    assignedBusId = null,
+    salary = 0,
+    salaryStatus = 'pending',
+  },
   allBuses = [],
   existingDrivers = []
 ) {
@@ -127,6 +135,8 @@ export async function createDriverWithId(
       status: USER_STATUS.ACTIVE,
       authType: 'driver_id',
       driverCode: displayCode,
+      salary: Math.max(0, Number(salary) || 0),
+      salaryStatus: salaryStatus === 'paid' ? 'paid' : 'pending',
     },
   };
 
@@ -143,7 +153,15 @@ export async function createDriverWithId(
  * optionally assigning them to a bus atomically.
  */
 export async function authorizeUserAsDriver(
-  { uid, name, email, phone, assignedBusId = null },
+  {
+    uid,
+    name,
+    email,
+    phone,
+    assignedBusId = null,
+    salary = 0,
+    salaryStatus = 'pending',
+  },
   allBuses = []
 ) {
   const database = ensureDb();
@@ -173,6 +191,8 @@ export async function authorizeUserAsDriver(
       assignedBusId: targetBusId,
       status: USER_STATUS.ACTIVE,
       authType: 'email',
+      salary: Math.max(0, Number(salary) || 0),
+      salaryStatus: salaryStatus === 'paid' ? 'paid' : 'pending',
     },
   };
 
@@ -207,6 +227,9 @@ export async function updateDriver(uid, driverData, existingDriver, allBuses = [
     [`drivers/${uid}/phone`]: driverData.phone.trim(),
     [`drivers/${uid}/assignedBusId`]: nextStatus === USER_STATUS.ACTIVE ? nextBusId : null,
     [`drivers/${uid}/status`]: nextStatus,
+    [`drivers/${uid}/salary`]: Math.max(0, Number(driverData.salary) || 0),
+    [`drivers/${uid}/salaryStatus`]:
+      driverData.salaryStatus === 'paid' ? 'paid' : 'pending',
     [`users/${uid}/name`]: driverData.name.trim(),
     [`users/${uid}/status`]: nextStatus,
   };
@@ -219,6 +242,82 @@ export async function updateDriver(uid, driverData, existingDriver, allBuses = [
   }
 
   await update(ref(database), updates);
+}
+
+/**
+ * Re-issue a new Driver ID & password for an existing driver (if they forgot their password),
+ * transferring salary, phone, and bus assignment atomically without storing plaintext passwords.
+ */
+export async function reissueDriverIdCredentials(
+  existingDriver,
+  { newDriverId, newPassword },
+  allBuses = [],
+  existingDrivers = []
+) {
+  const database = ensureDb();
+  const cleanId = normalizeDriverId(newDriverId);
+  const displayCode = cleanId.toUpperCase();
+  const authEmail = driverIdToAuthEmail(cleanId);
+
+  if (!newPassword || newPassword.length < 6) {
+    throw new Error('New password must be at least 6 characters.');
+  }
+
+  const dup = existingDrivers.find(
+    (d) => d.uid !== existingDriver.uid && normalizeDriverId(d.driverCode) === cleanId
+  );
+  if (dup) {
+    throw new Error(`Driver ID "${displayCode}" is already used by another driver.`);
+  }
+
+  const secondaryAuth = getProvisionerAuth();
+  let newUid = null;
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, authEmail, newPassword);
+    newUid = cred.user.uid;
+    await updateProfile(cred.user, { displayName: existingDriver.name || displayCode });
+  } catch (err) {
+    if (err?.code === 'auth/email-already-in-use') {
+      throw new Error(
+        `Driver ID "${displayCode}" already exists in Auth. Use a fresh Driver ID (e.g. ${displayCode}-2).`
+      );
+    }
+    throw err;
+  } finally {
+    await signOut(secondaryAuth).catch(() => {});
+  }
+
+  const busId = existingDriver.assignedBusId || null;
+  const updates = {
+    [`users/${newUid}`]: {
+      name: existingDriver.name || displayCode,
+      email: authEmail,
+      role: ROLES.DRIVER,
+      status: existingDriver.status || USER_STATUS.ACTIVE,
+      authType: 'driver_id',
+      driverCode: displayCode,
+    },
+    [`drivers/${newUid}`]: {
+      name: existingDriver.name || displayCode,
+      email: authEmail,
+      phone: existingDriver.phone || '',
+      assignedBusId: busId,
+      status: existingDriver.status || USER_STATUS.ACTIVE,
+      authType: 'driver_id',
+      driverCode: displayCode,
+      salary: Math.max(0, Number(existingDriver.salary) || 0),
+      salaryStatus: existingDriver.salaryStatus === 'paid' ? 'paid' : 'pending',
+    },
+    [`users/${existingDriver.uid}`]: null,
+    [`drivers/${existingDriver.uid}`]: null,
+  };
+
+  if (busId) {
+    updates[`buses/${busId}/driverId`] = newUid;
+  }
+
+  await update(ref(database), updates);
+  return { uid: newUid, driverCode: displayCode };
 }
 
 export async function deleteDriver(driver, allBuses = []) {

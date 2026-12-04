@@ -13,6 +13,7 @@ import {
 import toast from 'react-hot-toast';
 import { Button, Card, EmptyState } from '../../../components/shared';
 import { saveStudentSelection } from '../services/studentService';
+import { formatCurrencyINR } from '../../../utils/formatters';
 import BoardingStopSelection from './BoardingStopSelection';
 
 export default function BusSelection({
@@ -350,9 +351,16 @@ export default function BusSelection({
                                 <p className="truncate text-xs font-semibold text-[#0F172A]">
                                   #{stop.order ?? idx + 1} {stop.name}
                                 </p>
-                                <p className="mt-0.5 flex items-center gap-1 text-[11px] text-[#16A34A]">
-                                  <Clock className="h-3 w-3" />
-                                  Pickup: {stop.scheduledTime || '—'}
+                                <p className="mt-0.5 flex items-center gap-2 text-[11px] text-[#16A34A]">
+                                  <span className="inline-flex items-center gap-1">
+                                    <Clock className="h-3 w-3" />
+                                    {stop.scheduledTime || '—'}
+                                  </span>
+                                  {Number(stop.annualFee) > 0 && (
+                                    <span className="font-semibold text-[#0F172A]">
+                                      • {formatCurrencyINR(stop.annualFee)}/yr
+                                    </span>
+                                  )}
                                 </p>
                               </div>
                               {isStopSelected && (

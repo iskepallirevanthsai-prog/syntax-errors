@@ -157,6 +157,7 @@ export async function saveStudentSelection({
     [`students/${uid}/department`]: cleanDept || null,
     [`students/${uid}/busId`]: targetBus.id,
     [`students/${uid}/stopId`]: validStop.id,
+    [`students/${uid}/annualFee`]: Math.max(0, Number(validStop.annualFee) || 0),
     [`students/${uid}/status`]: existingStatus || USER_STATUS.ACTIVE,
     [`users/${uid}/name`]: cleanName,
   });

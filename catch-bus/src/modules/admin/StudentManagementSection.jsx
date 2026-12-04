@@ -1,5 +1,14 @@
 import { useMemo, useState } from 'react';
-import { Edit2, Search, Shield, Trash2, Users } from 'lucide-react';
+import {
+  BellRing,
+  CheckCircle2,
+  Edit2,
+  IndianRupee,
+  Search,
+  Shield,
+  Trash2,
+  Users,
+} from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
   Button,
@@ -8,11 +17,20 @@ import {
   Modal,
   StatusIndicator,
 } from '../../components/shared';
+import { useAuth } from '../../hooks/useAuth';
+import { publishAnnouncement } from '../../services/notificationService';
 import { deleteStudent, updateStudentAssignment } from '../../services/studentService';
-import { USER_STATUS } from '../../utils/constants';
+import { NOTIFICATION_TYPE, ROLES, USER_STATUS } from '../../utils/constants';
+import { formatCurrencyINR } from '../../utils/formatters';
 
 export default function StudentManagementSection({ students, buses, routes }) {
+  const { user, profile } = useAuth();
   const [search, setSearch] = useState('');
+  const [busFilter, setBusFilter] = useState('all');
+  const [routeFilter, setRouteFilter] = useState('all');
+  const [thresholdPct, setThresholdPct] = useState(50);
+  const [sendingReminder, setSendingReminder] = useState(false);
+
   const [editingStudent, setEditingStudent] = useState(null);
   const [form, setForm] = useState({
     name: '',
@@ -21,6 +39,8 @@ export default function StudentManagementSection({ students, buses, routes }) {
     department: '',
     busId: '',
     stopId: '',
+    annualFee: 0,
+    paidAmount: 0,
     status: USER_STATUS.ACTIVE,
   });
   const [saving, setSaving] = useState(false);
@@ -34,15 +54,77 @@ export default function StudentManagementSection({ students, buses, routes }) {
     [routes]
   );
 
+  // Enrich each student with resolved stop annual fee, paid amount, and pending balance
+  const enrichedStudents = useMemo(() => {
+    return students.map((st) => {
+      const bus = busMap[st.busId] || null;
+      const route = bus?.routeId ? routeMap[bus.routeId] || null : null;
+      const stop = route?.orderedStops?.find((sp) => sp.id === st.stopId) || null;
+      const annualFee =
+        st.annualFee !== undefined && st.annualFee !== null
+          ? Number(st.annualFee)
+          : Number(stop?.annualFee || 0);
+      const paidAmount = Math.max(0, Number(st.paidAmount || 0));
+      const pendingAmount = Math.max(0, annualFee - paidAmount);
+      const pendingPct =
+        annualFee > 0 ? Math.round((pendingAmount / annualFee) * 100) : 0;
+
+      return {
+        ...st,
+        bus,
+        route,
+        stop,
+        resolvedAnnualFee: annualFee,
+        resolvedPaidAmount: paidAmount,
+        pendingAmount,
+        pendingPct,
+      };
+    });
+  }, [students, busMap, routeMap]);
+
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter(
-      (s) =>
+    return enrichedStudents.filter((s) => {
+      if (busFilter !== 'all' && s.busId !== busFilter) return false;
+      if (routeFilter !== 'all' && s.route?.id !== routeFilter) return false;
+      if (!q) return true;
+      return (
         String(s.name || '').toLowerCase().includes(q) ||
-        String(s.rollNumber || '').toLowerCase().includes(q)
-    );
-  }, [students, search]);
+        String(s.rollNumber || '').toLowerCase().includes(q) ||
+        String(s.department || '').toLowerCase().includes(q)
+      );
+    });
+  }, [enrichedStudents, search, busFilter, routeFilter]);
+
+  const feeSummary = useMemo(() => {
+    let totalExpected = 0;
+    let totalPaid = 0;
+    let totalPending = 0;
+    let commutersWithPending = 0;
+
+    filteredStudents.forEach((s) => {
+      totalExpected += s.resolvedAnnualFee;
+      totalPaid += s.resolvedPaidAmount;
+      totalPending += s.pendingAmount;
+      if (s.pendingAmount > 0) commutersWithPending += 1;
+    });
+
+    const overallPendingPct =
+      totalExpected > 0 ? Math.round((totalPending / totalExpected) * 100) : 0;
+    const unpaidSharePct =
+      filteredStudents.length > 0
+        ? Math.round((commutersWithPending / filteredStudents.length) * 100)
+        : 0;
+
+    return {
+      totalExpected,
+      totalPaid,
+      totalPending,
+      commutersWithPending,
+      overallPendingPct,
+      unpaidSharePct,
+    };
+  }, [filteredStudents]);
 
   const availableStopsForForm = useMemo(() => {
     if (!form.busId) return [];
@@ -60,8 +142,20 @@ export default function StudentManagementSection({ students, buses, routes }) {
       department: student.department || '',
       busId: student.busId || '',
       stopId: student.stopId || '',
+      annualFee: student.resolvedAnnualFee ?? 0,
+      paidAmount: student.resolvedPaidAmount ?? 0,
       status: student.status || USER_STATUS.ACTIVE,
     });
+  };
+
+  const handleStopChangeInForm = (stopId) => {
+    const chosenStop = availableStopsForForm.find((sp) => sp.id === stopId);
+    setForm((p) => ({
+      ...p,
+      stopId,
+      annualFee:
+        chosenStop?.annualFee !== undefined ? Number(chosenStop.annualFee) : p.annualFee,
+    }));
   };
 
   const handleSave = async (e) => {
@@ -70,12 +164,31 @@ export default function StudentManagementSection({ students, buses, routes }) {
     setSaving(true);
     try {
       await updateStudentAssignment(editingStudent.uid, form);
-      toast.success(`Student ${form.rollNumber.toUpperCase()} updated.`);
+      toast.success(`Commuter ${form.rollNumber.toUpperCase()} updated.`);
       setEditingStudent(null);
     } catch (err) {
       toast.error(err?.message || 'Unable to update student.');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleQuickMarkPaid = async (st) => {
+    try {
+      await updateStudentAssignment(st.uid, {
+        name: st.name,
+        rollNumber: st.rollNumber,
+        passengerType: st.passengerType || 'student',
+        department: st.department || '',
+        busId: st.busId || null,
+        stopId: st.stopId || null,
+        annualFee: st.resolvedAnnualFee,
+        paidAmount: st.resolvedAnnualFee,
+        status: st.status || USER_STATUS.ACTIVE,
+      });
+      toast.success(`Marked ${st.name}'s annual fee as Paid.`);
+    } catch (err) {
+      toast.error(err?.message || 'Unable to record full payment.');
     }
   };
 
@@ -95,23 +208,186 @@ export default function StudentManagementSection({ students, buses, routes }) {
     }
   };
 
+  const handleSendFeeReminder = async () => {
+    if (!user?.uid) return;
+    if (feeSummary.totalPending <= 0) {
+      toast('No pending fees in the selected filter.');
+      return;
+    }
+
+    const scope = busFilter !== 'all' ? 'bus' : 'global';
+    const busObj = busFilter !== 'all' ? busMap[busFilter] : null;
+    const title = busObj
+      ? `Bus ${busObj.busNumber} Transport Fee Clearance Notice`
+      : 'Annual College Bus Fee Clearance Reminder';
+
+    const message = `Pending transport fees stand at ${formatCurrencyINR(
+      feeSummary.totalPending
+    )} (${feeSummary.overallPendingPct}% unpaid across ${
+      feeSummary.commutersWithPending
+    } commuters). All students/faculty with pending balances are requested to clear their annual bus fee immediately.`;
+
+    setSendingReminder(true);
+    try {
+      await publishAnnouncement({
+        scope,
+        busId: scope === 'bus' ? busFilter : null,
+        senderId: user.uid,
+        senderRole: profile?.role || ROLES.ADMIN,
+        title,
+        message,
+        type: NOTIFICATION_TYPE.GENERAL,
+      });
+      toast.success(
+        scope === 'bus'
+          ? `Fee clearance reminder sent to Bus ${busObj?.busNumber}!`
+          : 'Fee clearance reminder broadcast to all students!'
+      );
+    } catch (err) {
+      toast.error(err?.message || 'Unable to send fee reminder.');
+    } finally {
+      setSendingReminder(false);
+    }
+  };
+
+  const meetsThreshold = feeSummary.overallPendingPct >= Number(thresholdPct);
+
   return (
     <div className="space-y-5">
+      {/* Pending Money & Threshold Notification Center */}
+      <Card
+        title="Annual Transport Fee Collection & Pending Overview"
+        subtitle="Track collected vs pending fees by route or bus and broadcast clearance notices"
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+            <p className="text-[11px] font-medium text-slate-500">Total Expected</p>
+            <p className="mt-1 text-lg font-bold text-[#0F172A]">
+              {formatCurrencyINR(feeSummary.totalExpected)}
+            </p>
+            <p className="text-[10px] text-slate-400">
+              {filteredStudents.length} commuters in view
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5">
+            <p className="text-[11px] font-medium text-[#16A34A]">Collected</p>
+            <p className="mt-1 text-lg font-bold text-[#16A34A]">
+              {formatCurrencyINR(feeSummary.totalPaid)}
+            </p>
+            <p className="text-[10px] text-emerald-800">
+              {100 - feeSummary.overallPendingPct}% cleared
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-red-200 bg-red-50/60 p-3.5">
+            <p className="text-[11px] font-medium text-[#DC2626]">Pending Money</p>
+            <p className="mt-1 text-lg font-bold text-[#DC2626]">
+              {formatCurrencyINR(feeSummary.totalPending)}
+            </p>
+            <p className="text-[10px] text-red-800">
+              {feeSummary.commutersWithPending} commuters have pending fees
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
+            <p className="text-[11px] font-medium text-amber-800">Pending Share</p>
+            <p className="mt-1 text-lg font-bold text-[#0F172A]">
+              {feeSummary.overallPendingPct}% pending
+            </p>
+            <p className="text-[10px] text-amber-800">
+              {feeSummary.unpaidSharePct}% of riders unpaid
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5 lg:flex-row lg:items-center">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
+            <IndianRupee className="h-4 w-4 text-[#2563EB]" />
+            <span>Alert threshold:</span>
+            <select
+              value={thresholdPct}
+              onChange={(e) => setThresholdPct(Number(e.target.value))}
+              className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold focus:border-[#2563EB] focus:outline-none"
+            >
+              <option value={1}>Any pending (&gt;= 1%)</option>
+              <option value={25}>&gt;= 25% pending</option>
+              <option value={50}>&gt;= 50% pending</option>
+              <option value={75}>&gt;= 75% pending</option>
+            </select>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                meetsThreshold
+                  ? 'bg-red-100 text-[#DC2626]'
+                  : 'bg-emerald-100 text-[#16A34A]'
+              }`}
+            >
+              {meetsThreshold
+                ? `Threshold reached (${feeSummary.overallPendingPct}% >= ${thresholdPct}%)`
+                : `Below threshold (${feeSummary.overallPendingPct}% < ${thresholdPct}%)`}
+            </span>
+          </div>
+
+          <Button
+            type="button"
+            variant={meetsThreshold ? 'danger' : 'secondary'}
+            size="sm"
+            loading={sendingReminder}
+            disabled={feeSummary.totalPending <= 0}
+            onClick={handleSendFeeReminder}
+          >
+            <BellRing className="h-3.5 w-3.5" />
+            {busFilter !== 'all'
+              ? 'Send Fee Clearance Notice to Bus'
+              : 'Send Fee Clearance Notice to All'}
+          </Button>
+        </div>
+      </Card>
+
+      {/* Filters Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative w-full max-w-sm">
-          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search student name or roll number..."
-            className="h-10 w-full rounded-xl border border-slate-300 bg-white pr-3 pl-9 text-sm focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/20 focus:outline-none"
-          />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative w-64">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, ID, or dept..."
+              className="h-10 w-full rounded-xl border border-slate-300 bg-white pr-3 pl-9 text-sm focus:border-[#2563EB] focus:outline-none"
+            />
+          </div>
+
+          <select
+            value={routeFilter}
+            onChange={(e) => setRouteFilter(e.target.value)}
+            className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium focus:border-[#2563EB] focus:outline-none"
+          >
+            <option value="all">All Routes</option>
+            {routes.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={busFilter}
+            onChange={(e) => setBusFilter(e.target.value)}
+            className="h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-medium focus:border-[#2563EB] focus:outline-none"
+          >
+            <option value="all">All Buses</option>
+            {buses.map((b) => (
+              <option key={b.id} value={b.id}>
+                Bus {b.busNumber}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900">
           <Shield className="h-4 w-4 text-[#16A34A]" />
-          <span>Private student records are restricted to Admin &amp; the individual student.</span>
+          <span>Private records restricted to Admin &amp; the individual commuter.</span>
         </div>
       </div>
 
@@ -120,8 +396,8 @@ export default function StudentManagementSection({ students, buses, routes }) {
           <div className="p-6">
             <EmptyState
               icon={Users}
-              title="No registered students found"
-              description="Students who register via /register appear here for bus and boarding stop assignment."
+              title="No matching commuters found"
+              description="Students and faculty who register via /register appear here for bus, stop, and fee management."
             />
           </div>
         ) : (
@@ -129,20 +405,17 @@ export default function StudentManagementSection({ students, buses, routes }) {
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
                 <tr>
-                  <th className="px-5 py-3.5 font-semibold">Roll Number</th>
-                  <th className="px-5 py-3.5 font-semibold">Student Name</th>
-                  <th className="px-5 py-3.5 font-semibold">Assigned Bus</th>
+                  <th className="px-5 py-3.5 font-semibold">ID / Roll</th>
+                  <th className="px-5 py-3.5 font-semibold">Name &amp; Designation</th>
+                  <th className="px-5 py-3.5 font-semibold">Bus &amp; Route</th>
                   <th className="px-5 py-3.5 font-semibold">Boarding Stop</th>
+                  <th className="px-5 py-3.5 font-semibold">Annual Fee / Pending</th>
                   <th className="px-5 py-3.5 font-semibold">Status</th>
                   <th className="px-5 py-3.5 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredStudents.map((st) => {
-                  const bus = busMap[st.busId];
-                  const route = bus?.routeId ? routeMap[bus.routeId] : null;
-                  const stop = route?.orderedStops?.find((sp) => sp.id === st.stopId);
-
                   return (
                     <tr key={st.uid} className="hover:bg-slate-50/70">
                       <td className="px-5 py-3.5 font-bold text-[#0F172A]">
@@ -168,25 +441,56 @@ export default function StudentManagementSection({ students, buses, routes }) {
                         </div>
                       </td>
                       <td className="px-5 py-3.5">
-                        {bus ? (
-                          <span className="inline-flex rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-0.5 font-semibold text-[#2563EB]">
-                            {bus.busNumber}
-                          </span>
+                        {st.bus ? (
+                          <div>
+                            <span className="inline-flex rounded-lg border border-blue-200 bg-blue-50 px-2 py-0.5 font-semibold text-[#2563EB]">
+                              {st.bus.busNumber}
+                            </span>
+                            <p className="mt-0.5 text-[10px] text-slate-400">
+                              {st.route?.name || 'No route'}
+                            </p>
+                          </div>
                         ) : (
                           <span className="text-slate-400">Unassigned</span>
                         )}
                       </td>
                       <td className="px-5 py-3.5 text-slate-600">
-                        {stop ? `${stop.name} (${stop.scheduledTime})` : 'Not assigned'}
+                        {st.stop
+                          ? `${st.stop.name} (${st.stop.scheduledTime})`
+                          : 'Not assigned'}
+                      </td>
+                      <td className="px-5 py-3.5">
+                        <p className="font-bold text-[#0F172A]">
+                          {formatCurrencyINR(st.resolvedAnnualFee)}
+                        </p>
+                        <p
+                          className={`text-[11px] font-medium ${
+                            st.pendingAmount > 0 ? 'text-[#DC2626]' : 'text-[#16A34A]'
+                          }`}
+                        >
+                          {st.pendingAmount > 0
+                            ? `Pending: ${formatCurrencyINR(st.pendingAmount)}`
+                            : 'Fully Paid'}
+                        </p>
                       </td>
                       <td className="px-5 py-3.5">
                         <StatusIndicator status={st.status} />
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="inline-flex items-center gap-1">
+                          {st.pendingAmount > 0 && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleQuickMarkPaid(st)}
+                              title="Mark annual fee fully paid"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5 text-[#16A34A]" />
+                            </Button>
+                          )}
                           <Button size="sm" variant="ghost" onClick={() => openEdit(st)}>
                             <Edit2 className="h-3.5 w-3.5" />
-                            Assign / Edit
+                            Edit
                           </Button>
                           <Button
                             size="sm"
@@ -210,7 +514,7 @@ export default function StudentManagementSection({ students, buses, routes }) {
       <Modal
         isOpen={Boolean(editingStudent)}
         onClose={() => setEditingStudent(null)}
-        title={`Manage Student: ${editingStudent?.name || ''}`}
+        title={`Manage Commuter: ${editingStudent?.name || ''}`}
         subtitle={`UID: ${editingStudent?.uid || ''}`}
       >
         <form id="student-form" onSubmit={handleSave} className="space-y-4">
@@ -299,7 +603,7 @@ export default function StudentManagementSection({ students, buses, routes }) {
               </label>
               <select
                 value={form.stopId}
-                onChange={(e) => setForm((p) => ({ ...p, stopId: e.target.value }))}
+                onChange={(e) => handleStopChangeInForm(e.target.value)}
                 disabled={!form.busId || availableStopsForForm.length === 0}
                 className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#2563EB] focus:outline-none disabled:bg-slate-100"
               >
@@ -312,10 +616,39 @@ export default function StudentManagementSection({ students, buses, routes }) {
                 </option>
                 {availableStopsForForm.map((stop) => (
                   <option key={stop.id} value={stop.id}>
-                    #{stop.order} {stop.name} ({stop.scheduledTime})
+                    #{stop.order} {stop.name} (
+                    {formatCurrencyINR(stop.annualFee || 0)}/yr)
                   </option>
                 ))}
               </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Annual Bus Fee (₹)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={form.annualFee}
+                onChange={(e) => setForm((p) => ({ ...p, annualFee: e.target.value }))}
+                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Amount Paid (₹)
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={form.paidAmount}
+                onChange={(e) => setForm((p) => ({ ...p, paidAmount: e.target.value }))}
+                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+              />
             </div>
           </div>
 
@@ -340,11 +673,10 @@ export default function StudentManagementSection({ students, buses, routes }) {
             Cancel
           </Button>
           <Button type="submit" form="student-form" loading={saving}>
-            Save Student
+            Save Commuter
           </Button>
         </div>
       </Modal>
     </div>
   );
 }
-

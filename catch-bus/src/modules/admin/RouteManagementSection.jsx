@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Bus,
   Clock,
   Edit2,
+  IndianRupee,
   Info,
   MapPin,
   Plus,
@@ -11,6 +13,7 @@ import {
   PowerOff,
   Route as RouteIcon,
   Trash2,
+  Users,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
@@ -18,14 +21,17 @@ import {
   Card,
   EmptyState,
   Map,
+  Modal,
   StatusIndicator,
 } from '../../components/shared';
 import { deleteRoute, saveRoute, toggleRouteStatus } from '../../services/routeService';
 import { ROUTE_STATUS } from '../../utils/constants';
 import {
   addMinutesToTime,
+  computeStopAnnualFee,
   computeStopTimesFromOrigin,
   estimateHopMinutes,
+  formatCurrencyINR,
   slugifyId,
 } from '../../utils/formatters';
 import { reverseGeocodeLocation } from '../../utils/geocode';
@@ -42,27 +48,57 @@ function createEmptyDraft(collegeSettings) {
   };
 }
 
-export default function RouteManagementSection({ routes, buses = [], collegeSettings }) {
+export default function RouteManagementSection({
+  routes,
+  buses = [],
+  students = [],
+  collegeSettings,
+  feeSettings,
+}) {
   const [selectedRouteId, setSelectedRouteId] = useState(null);
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(() => createEmptyDraft(collegeSettings));
   const [stopDraft, setStopDraft] = useState({
     name: '',
     scheduledTime: '07:30',
+    annualFee: '',
     latitude: '',
     longitude: '',
   });
   const [resolvingStop, setResolvingStop] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [membersModalRoute, setMembersModalRoute] = useState(null);
 
   const selectedRoute = useMemo(
     () => routes.find((r) => r.id === selectedRouteId) || routes[0] || null,
     [routes, selectedRouteId]
   );
 
+  // Map each routeId to its buses & total registered members (students + faculty)
+  const routeStatsMap = useMemo(() => {
+    const map = {};
+    routes.forEach((route) => {
+      const servingBuses = buses.filter((b) => b.routeId === route.id);
+      const busIds = new Set(servingBuses.map((b) => b.id));
+      const members = students.filter((s) => s.busId && busIds.has(s.busId));
+      const totalCapacity = servingBuses.reduce(
+        (sum, b) => sum + (Number(b.capacity) || 0),
+        0
+      );
+      map[route.id] = { servingBuses, members, totalCapacity };
+    });
+    return map;
+  }, [routes, buses, students]);
+
   const startNewRoute = () => {
     setDraft(createEmptyDraft(collegeSettings));
-    setStopDraft({ name: '', scheduledTime: '07:30', latitude: '', longitude: '' });
+    setStopDraft({
+      name: '',
+      scheduledTime: '07:15',
+      annualFee: '',
+      latitude: '',
+      longitude: '',
+    });
     setIsEditing(true);
   };
 
@@ -76,14 +112,19 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
       status: route.status || ROUTE_STATUS.ACTIVE,
       stops: (route.orderedStops || []).map((s) => ({ ...s })),
     });
-    setStopDraft({ name: '', scheduledTime: '07:30', latitude: '', longitude: '' });
+    setStopDraft({
+      name: '',
+      scheduledTime: '07:30',
+      annualFee: '',
+      latitude: '',
+      longitude: '',
+    });
     setIsEditing(true);
   };
 
   const handleMapClick = async ({ lat, lng }) => {
     if (!isEditing) return;
 
-    // Auto-calculate estimated pickup time from origin / previous stop
     let suggestedTime = draft.departureTime || '07:15';
     if (draft.stops.length > 0) {
       const lastStop = draft.stops[draft.stops.length - 1];
@@ -99,11 +140,18 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
       );
     }
 
+    const suggestedFee = computeStopAnnualFee(
+      { latitude: lat, longitude: lng },
+      collegeSettings,
+      feeSettings
+    );
+
     setStopDraft((prev) => ({
       ...prev,
       latitude: lat.toFixed(6),
       longitude: lng.toFixed(6),
       scheduledTime: suggestedTime,
+      annualFee: String(suggestedFee),
     }));
     setResolvingStop(true);
     const { name: resolvedName } = await reverseGeocodeLocation(lat, lng);
@@ -117,9 +165,11 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
         ...prev,
         origin: !prev.origin.trim() && prev.stops.length === 0 ? resolvedName : prev.origin,
       }));
-      toast.success(`Captured "${resolvedName}" (${suggestedTime} est.)`);
+      toast.success(
+        `Captured "${resolvedName}" (${suggestedTime} • ${formatCurrencyINR(suggestedFee)}/yr)`
+      );
     } else {
-      toast.success(`Map coordinates captured (${suggestedTime} est.)`);
+      toast.success(`Coordinates captured (${suggestedTime} est.)`);
     }
   };
 
@@ -148,12 +198,22 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
       }
     }
 
+    const computedFee =
+      stopDraft.annualFee !== '' && Number.isFinite(Number(stopDraft.annualFee))
+        ? Math.max(0, Number(stopDraft.annualFee))
+        : computeStopAnnualFee(
+            { latitude: lat, longitude: lng },
+            collegeSettings,
+            feeSettings
+          );
+
     const newStop = {
       id: slugifyId('stop', stopDraft.name),
       name: stopDraft.name.trim(),
       latitude: lat,
       longitude: lng,
       scheduledTime: computedTime,
+      annualFee: computedFee,
       order: draft.stops.length + 1,
     };
 
@@ -167,6 +227,7 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
     setStopDraft({
       name: '',
       scheduledTime: nextPreviewTime,
+      annualFee: '',
       latitude: '',
       longitude: '',
     });
@@ -203,6 +264,17 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
     toast.success('Stop pickup times recalculated from origin departure.');
   };
 
+  const handleRecalculateFees = () => {
+    setDraft((prev) => ({
+      ...prev,
+      stops: prev.stops.map((s) => ({
+        ...s,
+        annualFee: computeStopAnnualFee(s, collegeSettings, feeSettings),
+      })),
+    }));
+    toast.success('Stop annual fees updated from fee policy.');
+  };
+
   const handleSaveRoute = async (e) => {
     e.preventDefault();
     if (!draft.name.trim() || !draft.origin.trim()) {
@@ -216,7 +288,7 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
 
     setSaving(true);
     try {
-      const savedId = await saveRoute(draft.id, draft, collegeSettings);
+      const savedId = await saveRoute(draft.id, draft, collegeSettings, feeSettings);
       toast.success(`Route "${draft.name}" saved.`);
       setSelectedRouteId(savedId);
       setIsEditing(false);
@@ -294,17 +366,19 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
         }
       : null;
 
+  const modalStats = membersModalRoute ? routeStatsMap[membersModalRoute.id] : null;
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 text-xs text-slate-600">
           <Info className="h-4 w-4 text-[#2563EB]" />
           <span>
-            Morning routes terminate automatically at{' '}
+            Morning routes terminate at{' '}
             <strong className="text-[#0F172A]">
               {collegeSettings?.name || 'Main College Campus'}
             </strong>
-            . Map polylines visualize schematic stop-to-stop paths, not road routing.
+            . Pickup times &amp; annual stop fees auto-calculate from origin &amp; fee settings.
           </span>
         </div>
 
@@ -322,7 +396,7 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
           {isEditing ? (
             <Card
               title={draft.id ? 'Edit Route & Stops' : 'New Route Builder'}
-              subtitle="Click anywhere on the map to pick coordinates for each stop"
+              subtitle="Click anywhere on the map to pick coordinates, auto-name, time & fee"
               action={
                 <Button
                   size="sm"
@@ -364,7 +438,7 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
                   </div>
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-700">
-                      Departure Time
+                      Origin Departure Time
                     </label>
                     <input
                       type="time"
@@ -400,7 +474,7 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
                   <div className="flex items-center justify-between gap-2">
                     <p className="flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
                       <MapPin className="h-3.5 w-3.5 text-[#2563EB]" />
-                      Add Stop (Click map to auto-fill name &amp; coords)
+                      Add Stop (Click map to auto-fill)
                     </p>
                     {resolvingStop && (
                       <span className="text-[11px] font-medium text-[#2563EB]">
@@ -409,7 +483,7 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                     <input
                       type="text"
                       value={stopDraft.name}
@@ -417,7 +491,7 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
                         setStopDraft((p) => ({ ...p, name: e.target.value }))
                       }
                       placeholder="Stop name"
-                      className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+                      className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none sm:col-span-1"
                     />
                     <input
                       type="time"
@@ -425,6 +499,16 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
                       onChange={(e) =>
                         setStopDraft((p) => ({ ...p, scheduledTime: e.target.value }))
                       }
+                      className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={stopDraft.annualFee}
+                      onChange={(e) =>
+                        setStopDraft((p) => ({ ...p, annualFee: e.target.value }))
+                      }
+                      placeholder="Annual Fee ₹"
                       className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
                     />
                   </div>
@@ -466,19 +550,29 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
 
                 {/* Ordered Stop Sequence */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs font-semibold text-slate-700">
                       Ordered Stops ({draft.stops.length})
                     </p>
                     {draft.stops.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={handleRecalculateTimes}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] hover:underline"
-                      >
-                        <Clock className="h-3 w-3" />
-                        Auto-calculate from {draft.departureTime}
-                      </button>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={handleRecalculateTimes}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#2563EB] hover:underline"
+                        >
+                          <Clock className="h-3 w-3" />
+                          Recalc Times
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleRecalculateFees}
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#16A34A] hover:underline"
+                        >
+                          <IndianRupee className="h-3 w-3" />
+                          Recalc Fees
+                        </button>
+                      </div>
                     )}
                   </div>
                   {draft.stops.length === 0 ? (
@@ -496,9 +590,11 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
                             <p className="truncate font-semibold text-[#0F172A]">
                               #{idx + 1} {stop.name}
                             </p>
-                            <p className="text-[11px] text-slate-400">
-                              {stop.scheduledTime} • {Number(stop.latitude).toFixed(4)},{' '}
-                              {Number(stop.longitude).toFixed(4)}
+                            <p className="text-[11px] text-slate-500">
+                              {stop.scheduledTime} •{' '}
+                              <span className="font-semibold text-[#16A34A]">
+                                {formatCurrencyINR(stop.annualFee || 0)}/yr
+                              </span>
                             </p>
                           </div>
                           <div className="flex shrink-0 items-center gap-1">
@@ -543,7 +639,7 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
           ) : (
             <Card
               title={`Configured Routes (${routes.length})`}
-              subtitle="Select a route to preview its stops on the map"
+              subtitle="Select a route to inspect stops, buses & enrolled members"
             >
               {routes.length === 0 ? (
                 <EmptyState
@@ -561,6 +657,11 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
                 <div className="max-h-[540px] space-y-3 overflow-y-auto pr-1">
                   {routes.map((route) => {
                     const isSelected = selectedRoute?.id === route.id;
+                    const stat = routeStatsMap[route.id] || {
+                      servingBuses: [],
+                      members: [],
+                      totalCapacity: 0,
+                    };
                     return (
                       <div
                         key={route.id}
@@ -579,6 +680,38 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
                             </p>
                           </div>
                           <StatusIndicator status={route.status || ROUTE_STATUS.ACTIVE} />
+                        </div>
+
+                        {/* Serving Buses & Member Count on Route */}
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px]">
+                          {stat.servingBuses.length > 0 ? (
+                            stat.servingBuses.map((b) => (
+                              <span
+                                key={b.id}
+                                className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 font-semibold text-[#2563EB]"
+                              >
+                                <Bus className="h-3 w-3" />
+                                {b.busNumber}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="rounded-md bg-amber-50 px-2 py-0.5 font-medium text-amber-700">
+                              No bus assigned
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMembersModalRoute(route);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-semibold text-[#0F172A] hover:border-[#2563EB] hover:text-[#2563EB]"
+                          >
+                            <Users className="h-3 w-3" />
+                            {stat.members.length}
+                            {stat.totalCapacity > 0 ? ` / ${stat.totalCapacity}` : ''} members
+                          </button>
                         </div>
 
                         <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2.5 text-xs text-slate-500">
@@ -641,7 +774,7 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
           }
           subtitle={
             isEditing
-              ? 'Click anywhere on the map to capture latitude/longitude for the next stop'
+              ? 'Click anywhere on the map to capture location name, coordinates, time & annual fee'
               : 'Showing ordered boarding stops and schematic termination at college campus'
           }
         >
@@ -659,7 +792,78 @@ export default function RouteManagementSection({ routes, buses = [], collegeSett
           />
         </Card>
       </div>
+
+      {/* Route Members & Buses Modal */}
+      <Modal
+        isOpen={Boolean(membersModalRoute)}
+        onClose={() => setMembersModalRoute(null)}
+        title={`Members on ${membersModalRoute?.name || ''}`}
+        subtitle={`Serving Buses: ${
+          modalStats?.servingBuses?.map((b) => b.busNumber).join(', ') || 'None'
+        } • Total Riders: ${modalStats?.members?.length || 0}`}
+        size="lg"
+      >
+        {!modalStats?.members?.length ? (
+          <EmptyState
+            icon={Users}
+            title="No commuters assigned to this route yet"
+            description="Students and faculty who select a bus on this route appear here."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-100 bg-slate-50 text-slate-500">
+                <tr>
+                  <th className="px-4 py-2.5 font-semibold">ID / Roll</th>
+                  <th className="px-4 py-2.5 font-semibold">Name</th>
+                  <th className="px-4 py-2.5 font-semibold">Bus</th>
+                  <th className="px-4 py-2.5 font-semibold">Boarding Stop</th>
+                  <th className="px-4 py-2.5 font-semibold">Fee Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {modalStats.members.map((m) => {
+                  const bus = modalStats.servingBuses.find((b) => b.id === m.busId);
+                  const stop = membersModalRoute?.orderedStops?.find(
+                    (sp) => sp.id === m.stopId
+                  );
+                  return (
+                    <tr key={m.uid}>
+                      <td className="px-4 py-2.5 font-bold text-[#0F172A]">
+                        {m.rollNumber}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <span className="font-medium">{m.name}</span>
+                        <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px]">
+                          {m.passengerType === 'faculty' ? 'Faculty' : 'Student'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 font-semibold text-[#2563EB]">
+                        {bus?.busNumber || '—'}
+                      </td>
+                      <td className="px-4 py-2.5 text-slate-600">
+                        {stop?.name || '—'}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <StatusIndicator
+                          status={
+                            m.feeStatus === 'paid'
+                              ? 'active'
+                              : m.feeStatus === 'partial'
+                              ? 'DELAYED'
+                              : 'BREAKDOWN'
+                          }
+                          label={m.feeStatus ? m.feeStatus.toUpperCase() : 'PENDING'}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }
-

@@ -13,7 +13,11 @@ import {
   subscribeAllBusNotifications,
   subscribeGlobalNotifications,
 } from '../services/notificationService';
-import { subscribeCollegeSettings } from '../services/settingsService';
+import {
+  DEFAULT_FEE_SETTINGS,
+  subscribeCollegeSettings,
+  subscribeFeeSettings,
+} from '../services/settingsService';
 import {
   BUS_STATUS,
   DEFAULT_COLLEGE_SETTINGS,
@@ -34,6 +38,7 @@ export function useAdminData() {
   const [globalNotifications, setGlobalNotifications] = useState([]);
   const [busNotifications, setBusNotifications] = useState([]);
   const [collegeSettings, setCollegeSettings] = useState(DEFAULT_COLLEGE_SETTINGS);
+  const [feeSettings, setFeeSettings] = useState(DEFAULT_FEE_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -103,6 +108,7 @@ export function useAdminData() {
         setCollegeSettings(data);
         if (settledCount < totalStreams) markSettled();
       }, handleError),
+      subscribeFeeSettings(setFeeSettings, handleError),
     ];
 
     return () => {
@@ -173,6 +179,7 @@ export function useAdminData() {
     waitingStatus,
     notifications,
     collegeSettings,
+    feeSettings,
     stats,
     loading,
     error,

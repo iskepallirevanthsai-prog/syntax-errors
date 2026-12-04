@@ -24,6 +24,7 @@ export default function AdminDashboard() {
     trips,
     notifications,
     collegeSettings,
+    feeSettings,
     stats,
     loading,
     error,
@@ -93,7 +94,9 @@ export default function AdminDashboard() {
         <RouteManagementSection
           routes={routes}
           buses={buses}
+          students={students}
           collegeSettings={collegeSettings}
+          feeSettings={feeSettings}
         />
       )}
 
@@ -124,6 +127,7 @@ export default function AdminDashboard() {
       {activeTab === 'settings' && (
         <SettingsSection
           collegeSettings={collegeSettings}
+          feeSettings={feeSettings}
           users={users}
         />
       )}

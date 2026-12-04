@@ -84,6 +84,8 @@ drivers/{uid}
   status: "active" | "inactive"
   authType?: "email" | "driver_id"
   driverCode?: string
+  salary?: number
+  salaryStatus?: "paid" | "pending"
 
 students/{uid}
   name: string
@@ -92,6 +94,9 @@ students/{uid}
   department?: string | null
   busId: string | null
   stopId: string | null
+  annualFee?: number
+  paidAmount?: number                // Admin-writeable only (enforced in RTDB rules)
+  feeStatus?: "paid" | "partial" | "pending"
   status: "active" | "inactive"
 
 buses/{busId}
@@ -115,6 +120,7 @@ routes/{routeId}
     longitude: number
     order: number              // 1-based ascending stop sequence
     scheduledTime: string      // "HH:mm"
+    annualFee?: number         // Annual transport fee (INR) for this boarding stop
 
 liveBuses/{busId}
   latitude: number
@@ -157,6 +163,12 @@ settings/college
   latitude: number
   longitude: number
   address: string
+
+settings/fees
+  mode: "location_distance" | "location_zones"
+  baseAnnualFee: number
+  ratePerKmAnnual: number
+  zones: Array<{ id: string, name: string, maxKm: number, annualFee: number }>
 ```
 
 ---

@@ -1,7 +1,7 @@
 import { onValue, push, ref, update } from 'firebase/database';
 import { db } from '../config/firebase';
 import { ROUTE_STATUS } from '../utils/constants';
-import { normalizeStops, slugifyId } from '../utils/formatters';
+import { computeStopAnnualFee, normalizeStops, slugifyId } from '../utils/formatters';
 
 function ensureDb() {
   if (!db) throw new Error('Firebase Realtime Database is not configured.');
@@ -26,19 +26,32 @@ export function subscribeRoutes(callback, onError) {
   );
 }
 
-export async function saveRoute(routeId, payload, collegeSettings) {
+export async function saveRoute(routeId, payload, collegeSettings, feeSettings = null) {
   const database = ensureDb();
   const targetId = routeId || push(ref(database, 'routes')).key;
 
   const stopsMap = {};
   (payload.stops || []).forEach((stop, index) => {
     const stopId = stop.id || slugifyId('stop', stop.name);
+    const hasExplicitFee =
+      stop.annualFee !== undefined &&
+      stop.annualFee !== null &&
+      stop.annualFee !== '' &&
+      Number.isFinite(Number(stop.annualFee));
+    const resolvedFee = hasExplicitFee
+      ? Math.max(0, Number(stop.annualFee))
+      : feeSettings
+        ? computeStopAnnualFee(stop, collegeSettings, feeSettings)
+        : 0;
+
     stopsMap[stopId] = {
       name: stop.name.trim(),
       latitude: Number(stop.latitude),
       longitude: Number(stop.longitude),
       order: index + 1,
       scheduledTime: stop.scheduledTime || '07:30',
+      annualFee: resolvedFee,
+      feeZone: stop.feeZone || null,
     };
   });
 
@@ -79,5 +92,3 @@ export async function deleteRoute(routeId, allBuses = []) {
     }
   });
   await update(ref(database), updates);
-}
-

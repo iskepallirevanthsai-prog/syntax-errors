@@ -152,3 +152,36 @@ export function computeStopTimesFromOrigin(departureTime = '07:15', stops = []) 
   });
 }
 
+/**
+ * Calculate annual transport fee for a stop based on distance to college & feeSettings.
+ */
+export function computeStopAnnualFee(stop, collegeSettings, feeSettings) {
+  if (!stop || !collegeSettings || !feeSettings) return 10000;
+  const distKm = calculateDistanceKm(
+    Number(stop.latitude),
+    Number(stop.longitude),
+    Number(collegeSettings.latitude),
+    Number(collegeSettings.longitude)
+  );
+  if (!Number.isFinite(distKm)) return Number(feeSettings.baseAnnualFee) || 10000;
+
+  if (feeSettings.mode === 'location_zones' && Array.isArray(feeSettings.zones)) {
+    const sorted = [...feeSettings.zones].sort((a, b) => Number(a.maxKm) - Number(b.maxKm));
+    const matched = sorted.find((z) => distKm <= Number(z.maxKm)) || sorted[sorted.length - 1];
+    return matched ? Math.round(Number(matched.annualFee) || 0) : 10000;
+  }
+
+  const base = Number(feeSettings.baseAnnualFee) || 0;
+  const rate = Number(feeSettings.ratePerKmAnnual) || 0;
+  return Math.round((base + distKm * rate) / 100) * 100;
+}
+
+export function formatCurrencyINR(amount) {
+  const val = Number(amount || 0);
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(val);
+}
+

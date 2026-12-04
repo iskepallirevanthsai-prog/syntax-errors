@@ -5,6 +5,7 @@ import {
   Bus,
   CheckCircle2,
   Clock,
+  IndianRupee,
   LogOut,
   MapPin,
   Navigation,
@@ -49,7 +50,7 @@ import {
   TRIP_STATUS,
   WAITING_STATUS,
 } from '../../utils/constants';
-import { formatRelativeTime, getLiveFreshness } from '../../utils/formatters';
+import { formatCurrencyINR, formatRelativeTime, getLiveFreshness } from '../../utils/formatters';
 
 export default function DriverDashboard() {
   const { user, profile, logout } = useAuth();
@@ -87,7 +88,7 @@ export default function DriverDashboard() {
       console.error('[Driver Portal Error]', err);
       setPermError(
         err?.message ||
-          'Permission denied reading driver data. Ensure database.rules.json is published in Firebase Console.'
+        'Permission denied reading driver data. Ensure database.rules.json is published in Firebase Console.'
       );
       setLoading(false);
     };
@@ -460,15 +461,14 @@ export default function DriverDashboard() {
             <EmptyState
               icon={Bus}
               title="No Bus Assigned Yet"
-              description={`Your driver account (${
-                driverRecord?.driverCode || profile?.driverCode || user?.email
-              }) is active, but the Transport Administrator has not assigned a bus to you yet.`}
+              description={`Your driver account (${driverRecord?.driverCode || profile?.driverCode || user?.email
+                }) is active, but the Transport Administrator has not assigned a bus to you yet.`}
             />
           </Card>
         ) : (
           <>
             {/* Top Summary Row */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
               <Card>
                 <p className="text-xs font-medium text-slate-500">Assigned Bus</p>
                 <p className="mt-1 text-xl font-bold text-[#0F172A]">{bus.busNumber}</p>
@@ -494,6 +494,22 @@ export default function DriverDashboard() {
                   {waitingCount}
                 </p>
                 <p className="mt-0.5 text-xs text-slate-500">At stops along route</p>
+              </Card>
+
+              <Card>
+                <p className="text-xs font-medium text-slate-500">Monthly Salary</p>
+                <p className="mt-1 flex items-center gap-1.5 text-xl font-bold text-[#0F172A]">
+                  <IndianRupee className="h-4 w-4 text-[#16A34A]" />
+                  {formatCurrencyINR(driverRecord?.salary || 0)}
+                </p>
+                <span
+                  className={`mt-1 inline-block rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${driverRecord?.salaryStatus === 'paid'
+                      ? 'bg-emerald-50 text-[#16A34A]'
+                      : 'bg-amber-50 text-amber-700'
+                    }`}
+                >
+                  {driverRecord?.salaryStatus === 'paid' ? 'Paid' : 'Pending'}
+                </span>
               </Card>
 
               <Card>
@@ -527,22 +543,20 @@ export default function DriverDashboard() {
                         <button
                           type="button"
                           onClick={() => setTrackingMode(TRACKING_MODE.SIMULATION)}
-                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                            trackingMode === TRACKING_MODE.SIMULATION
+                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${trackingMode === TRACKING_MODE.SIMULATION
                               ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
                               : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                          }`}
+                            }`}
                         >
                           Simulation Mode
                         </button>
                         <button
                           type="button"
                           onClick={() => setTrackingMode(TRACKING_MODE.LIVE_GPS)}
-                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                            trackingMode === TRACKING_MODE.LIVE_GPS
+                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${trackingMode === TRACKING_MODE.LIVE_GPS
                               ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
                               : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                          }`}
+                            }`}
                         >
                           Live Device GPS
                         </button>

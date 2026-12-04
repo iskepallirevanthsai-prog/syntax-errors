@@ -24,6 +24,15 @@ export function subscribeStudents(callback, onError) {
 export async function updateStudentAssignment(uid, data) {
   const database = ensureDb();
   const nextStatus = data.status || USER_STATUS.ACTIVE;
+  const annualFee = Math.max(0, Number(data.annualFee) || 0);
+  const paidAmount = Math.max(0, Number(data.paidAmount) || 0);
+  const feeStatus =
+    annualFee > 0 && paidAmount >= annualFee
+      ? 'paid'
+      : paidAmount > 0
+      ? 'partial'
+      : 'pending';
+
   const updates = {
     [`students/${uid}/name`]: data.name.trim(),
     [`students/${uid}/rollNumber`]: data.rollNumber.trim().toUpperCase(),
@@ -32,6 +41,9 @@ export async function updateStudentAssignment(uid, data) {
     [`students/${uid}/department`]: String(data.department || '').trim() || null,
     [`students/${uid}/busId`]: data.busId || null,
     [`students/${uid}/stopId`]: data.busId ? data.stopId || null : null,
+    [`students/${uid}/annualFee`]: annualFee,
+    [`students/${uid}/paidAmount`]: paidAmount,
+    [`students/${uid}/feeStatus`]: feeStatus,
     [`students/${uid}/status`]: nextStatus,
     [`users/${uid}/name`]: data.name.trim(),
     [`users/${uid}/status`]: nextStatus,
