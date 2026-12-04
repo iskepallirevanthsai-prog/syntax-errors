@@ -23,7 +23,12 @@ import { deleteStudent, updateStudentAssignment } from '../../services/studentSe
 import { NOTIFICATION_TYPE, ROLES, USER_STATUS } from '../../utils/constants';
 import { formatCurrencyINR } from '../../utils/formatters';
 
-export default function StudentManagementSection({ students, buses, routes }) {
+export default function StudentManagementSection({
+  students,
+  users = [],
+  buses,
+  routes,
+}) {
   const { user, profile } = useAuth();
   const [search, setSearch] = useState('');
   const [busFilter, setBusFilter] = useState('all');
@@ -54,9 +59,24 @@ export default function StudentManagementSection({ students, buses, routes }) {
     [routes]
   );
 
+  const userMap = useMemo(
+    () => Object.fromEntries(users.map((u) => [u.uid, u])),
+    [users]
+  );
+
+  // Exclude admin/driver accounts from student management so an admin can never accidentally delete themselves
+  const studentOnlyList = useMemo(() => {
+    return students.filter((st) => {
+      if (st.uid === user?.uid) return false;
+      const u = userMap[st.uid];
+      if (u && u.role && u.role !== ROLES.STUDENT) return false;
+      return true;
+    });
+  }, [students, user?.uid, userMap]);
+
   // Enrich each student with resolved stop annual fee, paid amount, and pending balance
   const enrichedStudents = useMemo(() => {
-    return students.map((st) => {
+    return studentOnlyList.map((st) => {
       const bus = busMap[st.busId] || null;
       const route = bus?.routeId ? routeMap[bus.routeId] || null : null;
       const stop = route?.orderedStops?.find((sp) => sp.id === st.stopId) || null;
@@ -80,7 +100,7 @@ export default function StudentManagementSection({ students, buses, routes }) {
         pendingPct,
       };
     });
-  }, [students, busMap, routeMap]);
+  }, [studentOnlyList, busMap, routeMap]);
 
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -193,6 +213,10 @@ export default function StudentManagementSection({ students, buses, routes }) {
   };
 
   const handleDeleteStudent = async (student) => {
+    if (student.uid === user?.uid || userMap[student.uid]?.role === ROLES.ADMIN) {
+      toast.error('Administrator accounts cannot be deleted from Student Management.');
+      return;
+    }
     if (
       !window.confirm(
         `Remove commuter "${student.name}" (${student.rollNumber}) from Catch Bus records?`

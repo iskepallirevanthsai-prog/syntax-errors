@@ -47,6 +47,9 @@ export default function LoginPage() {
     }
     if (profile?.role) {
       navigate(getDashboardPathByRole(profile.role), { replace: true });
+    } else {
+      // User is authenticated & verified, but users/{uid} node is missing in RTDB
+      navigate('/unauthorized', { replace: true });
     }
   }, [user, isVerifiedForAccess, profile, loading, navigate]);
 

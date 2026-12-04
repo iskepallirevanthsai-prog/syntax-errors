@@ -103,6 +103,7 @@ export default function AdminDashboard() {
       {activeTab === 'students' && (
         <StudentManagementSection
           students={students}
+          users={users}
           buses={buses}
           routes={routes}
         />

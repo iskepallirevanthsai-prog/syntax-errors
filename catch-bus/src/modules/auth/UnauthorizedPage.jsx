@@ -12,6 +12,7 @@ export default function UnauthorizedPage() {
   const navigate = useNavigate();
 
   const isSuspended = profile && profile.status !== USER_STATUS.ACTIVE;
+  const isProfileMissing = Boolean(user && !profile);
 
   const handleLogout = async () => {
     await logout();
@@ -26,7 +27,13 @@ export default function UnauthorizedPage() {
 
   return (
     <AuthLayout
-      title={isSuspended ? 'Account Inactive' : 'Access Restricted'}
+      title={
+        isSuspended
+          ? 'Account Inactive'
+          : isProfileMissing
+          ? 'User Profile Missing in Database'
+          : 'Access Restricted'
+      }
       subtitle="You do not have permission to view the requested workspace."
     >
       <div className="space-y-5 text-center">
@@ -37,7 +44,9 @@ export default function UnauthorizedPage() {
         <p className="text-sm leading-relaxed text-slate-600">
           {isSuspended
             ? `Your account status is currently "${profile.status}". Contact the campus transportation administrator to reactivate your access.`
-            : 'Your current account role does not allow access to that page, or your user profile node in Firebase Realtime Database has not been initialized yet.'}
+            : isProfileMissing
+            ? 'Your Firebase Auth account signed in, but the users/{uid} profile node was deleted or not created in Realtime Database yet.'
+            : 'Your current account role does not allow access to that page.'}
         </p>
 
         {user && (
@@ -65,6 +74,21 @@ export default function UnauthorizedPage() {
             <p>
               <strong>Email Verified:</strong> {emailVerified ? 'Yes' : 'No'}
             </p>
+          </div>
+        )}
+
+        {isProfileMissing && user && (
+          <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-left text-[11px] text-blue-950">
+            <p className="font-bold">To restore Admin in Firebase Console → Realtime Database:</p>
+            <pre className="mt-1.5 overflow-x-auto rounded bg-white p-2 font-mono text-[10px] text-slate-800">
+{`users/${user.uid}:
+{
+  "name": "${user.displayName || 'Transport Admin'}",
+  "email": "${user.email}",
+  "role": "admin",
+  "status": "active"
+}`}
+            </pre>
           </div>
         )}
 
