@@ -976,13 +976,13 @@ export default function DriverDashboard() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] pb-24 sm:pb-8">
       {/* Top Sticky Driver App Bar */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
+      <header className="sticky top-0 z-30 border-b border-white/70 bg-white/80 backdrop-blur-xl">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
             <img
               src="/logo.jpg"
               alt="Catch Bus Logo"
-              className="h-10 w-10 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-0.5 shadow-xs"
+              className="glass-logo-3d h-10 w-10 shrink-0 rounded-2xl object-contain p-0.5"
             />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1865,9 +1865,9 @@ export default function DriverDashboard() {
       {assignedBusId && bus && (
         <nav
           aria-label="Driver Navigation"
-          className="fixed right-0 bottom-0 left-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-xs sm:hidden"
+          className="fixed right-0 bottom-0 left-0 z-40 border-t border-white/80 bg-white/85 shadow-[0_-10px_30px_-10px_rgba(15,23,42,0.12)] backdrop-blur-xl sm:hidden"
         >
-          <div className="mx-auto grid max-w-xl grid-cols-5">
+          <div className="mx-auto grid max-w-xl grid-cols-5 py-1">
             {DRIVER_TABS.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -1876,16 +1876,20 @@ export default function DriverDashboard() {
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-semibold transition-colors ${
+                  className={`relative flex flex-col items-center justify-center gap-1 py-1.5 text-[11px] font-semibold transition-colors ${
                     isActive
                       ? 'text-[#2563EB]'
                       : 'text-slate-500 hover:text-[#0F172A]'
                   }`}
                 >
-                  <span className="relative">
-                    <Icon className="h-5 w-5" />
+                  <span
+                    className={`relative flex h-8 w-8 items-center justify-center rounded-xl transition-all ${
+                      isActive ? 'glass-icon-3d-blue -translate-y-0.5' : 'glass-icon-3d'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
                     {tab.id === 'stops' && activeHoldRequests.length > 0 && (
-                      <span className="absolute -top-1.5 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#DC2626] px-1 text-[9px] font-bold text-white">
+                      <span className="absolute -top-1.5 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#DC2626] px-1 text-[9px] font-bold text-white shadow-xs">
                         {activeHoldRequests.length}
                       </span>
                     )}

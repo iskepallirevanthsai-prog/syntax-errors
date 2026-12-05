@@ -67,7 +67,7 @@ export default function BusDetails({
       {/* Top Status Banner */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#2563EB] text-white shadow-sm">
+          <div className="glass-icon-3d-blue flex h-12 w-12 items-center justify-center rounded-2xl">
             <Bus className="h-6 w-6" />
           </div>
           <div>
@@ -144,14 +144,18 @@ export default function BusDetails({
       {/* Metadata Row */}
       <div className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600 sm:grid-cols-2 lg:grid-cols-4">
         <div className="flex items-center gap-2">
-          <MapPin className="h-4 w-4 shrink-0 text-[#2563EB]" />
+          <span className="glass-icon-3d-blue flex h-7 w-7 shrink-0 items-center justify-center rounded-lg">
+            <MapPin className="h-3.5 w-3.5" />
+          </span>
           <span className="truncate">
             <strong>Your Stop:</strong> {assignedStop?.name || 'Not selected'}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
-          <Navigation className="h-4 w-4 shrink-0 text-[#16A34A]" />
+          <span className="glass-icon-3d-green flex h-7 w-7 shrink-0 items-center justify-center rounded-lg">
+            <Navigation className="h-3.5 w-3.5" />
+          </span>
           <span className="truncate">
             <strong>Next Stop:</strong>{' '}
             {isTripActive && nextStop ? nextStop.name : 'Trip not active'}
@@ -159,14 +163,18 @@ export default function BusDetails({
         </div>
 
         <div className="flex items-center gap-2">
-          <UserCheck className="h-4 w-4 shrink-0 text-slate-500" />
+          <span className="glass-icon-3d-slate flex h-7 w-7 shrink-0 items-center justify-center rounded-lg">
+            <UserCheck className="h-3.5 w-3.5" />
+          </span>
           <span className="truncate">
             <strong>Driver:</strong> {driverName || 'Assigned'}
           </span>
         </div>
 
         <div className="flex items-center gap-2">
-          <IndianRupee className="h-4 w-4 shrink-0 text-amber-600" />
+          <span className="glass-icon-3d-amber flex h-7 w-7 shrink-0 items-center justify-center rounded-lg">
+            <IndianRupee className="h-3.5 w-3.5" />
+          </span>
           <span className="truncate">
             <strong>Annual Fee:</strong>{' '}
             {(() => {

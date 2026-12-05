@@ -9,7 +9,7 @@ export default function Card({
 }) {
   return (
     <div
-      className={`rounded-xl border border-slate-200/80 bg-white shadow-xs ${className}`}
+      className={`rounded-2xl border border-white/80 bg-white/90 shadow-[0_10px_28px_-12px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.9)] backdrop-blur-md ${className}`}
     >
       {(title || subtitle || action) && (
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">

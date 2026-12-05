@@ -55,7 +55,7 @@ export default function AdminLayout({
           <img
             src="/logo.jpg"
             alt="Catch Bus Logo"
-            className="h-10 w-10 rounded-xl bg-white object-contain p-0.5 shadow-md"
+            className="glass-logo-3d h-10 w-10 rounded-xl object-contain p-0.5"
           />
           <div>
             <p className="text-sm font-bold tracking-tight text-white">Catch Bus</p>
@@ -96,7 +96,15 @@ export default function AdminLayout({
                 }`}
             >
               <span className="flex items-center gap-3">
-                <Icon className="h-4 w-4 shrink-0" />
+                <span
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all ${
+                    isActive
+                      ? 'bg-white/20 text-white shadow-[inset_0_1px_1px_rgba(255,255,255,0.45)] backdrop-blur-md'
+                      : 'glass-icon-3d-dark text-slate-300'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                </span>
                 <span>{item.label}</span>
               </span>
               {item.id === 'live-fleet' && activeBusCount > 0 && (

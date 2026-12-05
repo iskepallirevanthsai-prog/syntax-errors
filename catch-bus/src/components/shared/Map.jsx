@@ -45,7 +45,7 @@ function createBusIcon(busNumber, freshness = 'live', tripStatus = '', heading =
   return L.divIcon({
     className: 'catch-bus-3d-marker',
     html: `<div style="position:relative;display:flex;flex-direction:column;align-items:center;pointer-events:auto;">
-      <div style="background:${badgeBg};color:#fff;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:800;border:2px solid #fff;box-shadow:0 3px 8px rgba(15,23,42,0.35);white-space:nowrap;margin-bottom:2px;letter-spacing:0.3px;">
+      <div style="background:linear-gradient(145deg,${badgeBg}ee,${badgeBg}cc);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:#fff;padding:2px 9px;border-radius:9999px;font-size:10px;font-weight:800;border:1.5px solid rgba(255,255,255,0.85);box-shadow:0 6px 14px rgba(15,23,42,0.34),inset 0 1px 1px rgba(255,255,255,0.45);white-space:nowrap;margin-bottom:2px;letter-spacing:0.3px;">
         ${busNumber || 'BUS'}
       </div>
       <div style="position:relative;width:40px;height:40px;display:flex;align-items:center;justify-content:center;">
@@ -81,31 +81,35 @@ function createBusIcon(busNumber, freshness = 'live', tripStatus = '', heading =
 }
 
 function createStopIcon(order, isHighlighted = false, isCompleted = false) {
-  const bg = isCompleted ? '#DC2626' : isHighlighted ? '#0F172A' : '#2563EB';
+  const grad = isCompleted
+    ? 'radial-gradient(circle at 30% 25%, #FCA5A5, #DC2626 65%, #991B1B)'
+    : isHighlighted
+    ? 'radial-gradient(circle at 30% 25%, #64748B, #0F172A 65%, #020617)'
+    : 'radial-gradient(circle at 30% 25%, #93C5FD, #2563EB 65%, #1D4ED8)';
   const ring = isCompleted
-    ? 'border:2px solid #FEE2E2;box-shadow:0 0 0 3px rgba(220,38,38,0.28);'
-    : 'border:2px solid #fff;box-shadow:0 3px 8px rgba(15,23,42,0.3);';
+    ? 'border:1.5px solid rgba(255,255,255,0.88);box-shadow:0 8px 16px -4px rgba(220,38,38,0.48),0 0 0 3px rgba(220,38,38,0.22),inset 0 2px 3px rgba(255,255,255,0.55);'
+    : 'border:1.5px solid rgba(255,255,255,0.88);box-shadow:0 8px 16px -4px rgba(15,23,42,0.4),inset 0 2px 3px rgba(255,255,255,0.55);';
   const cornerCheck = isCompleted
-    ? `<span style="position:absolute;top:-5px;right:-5px;width:13px;height:13px;border-radius:9999px;background:#991B1B;color:#fff;font-size:8px;font-weight:900;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff;">✓</span>`
+    ? `<span style="position:absolute;top:-5px;right:-5px;width:14px;height:14px;border-radius:9999px;background:linear-gradient(145deg,#B91C1C,#7F1D1D);color:#fff;font-size:8px;font-weight:900;display:flex;align-items:center;justify-content:center;border:1.5px solid rgba(255,255,255,0.92);box-shadow:0 3px 6px rgba(0,0,0,0.3);">✓</span>`
     : '';
   return L.divIcon({
     className: 'catch-bus-stop-marker',
-    html: `<div style="position:relative;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9999px;background:${bg};color:#fff;font-size:11px;font-weight:700;${ring}">${order}${cornerCheck}</div>`,
-    iconSize: [28, 28],
-    iconAnchor: [14, 14],
-    popupAnchor: [0, -14],
+    html: `<div style="position:relative;display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9999px;background:${grad};backdrop-filter:blur(8px);color:#fff;font-size:11px;font-weight:800;${ring}">${order}${cornerCheck}</div>`,
+    iconSize: [30, 30],
+    iconAnchor: [15, 15],
+    popupAnchor: [0, -15],
   });
 }
 
 function createCollegeIcon() {
   return L.divIcon({
     className: 'catch-bus-college-marker',
-    html: `<div style="display:flex;align-items:center;gap:4px;background:#0F172A;color:#fff;padding:4px 9px;border-radius:8px;font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 4px 10px rgba(15,23,42,0.35);white-space:nowrap;">
+    html: `<div style="display:flex;align-items:center;gap:5px;background:linear-gradient(145deg,rgba(15,23,42,0.88),rgba(30,41,59,0.78));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:#fff;padding:5px 10px;border-radius:10px;font-size:11px;font-weight:700;border:1.5px solid rgba(255,255,255,0.65);box-shadow:0 10px 20px -5px rgba(15,23,42,0.45),inset 0 1px 1px rgba(255,255,255,0.35);white-space:nowrap;">
       <span>🎓 Campus</span>
     </div>`,
-    iconSize: [86, 28],
-    iconAnchor: [43, 14],
-    popupAnchor: [0, -14],
+    iconSize: [90, 30],
+    iconAnchor: [45, 15],
+    popupAnchor: [0, -15],
   });
 }
 
@@ -425,10 +429,10 @@ export default function Map({
           <button
             type="button"
             onClick={() => setIs3DView((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold shadow-xs backdrop-blur-xs transition-colors ${
+            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-semibold transition-all ${
               effective3D
-                ? 'border-[#2563EB] bg-[#2563EB] text-white'
-                : 'border-slate-200 bg-white/95 text-[#0F172A] hover:border-[#2563EB] hover:text-[#2563EB]'
+                ? 'bg-gradient-to-b from-[#3B82F6] to-[#2563EB] text-white border border-white/50 shadow-[0_8px_18px_-4px_rgba(37,99,235,0.55),inset_0_1px_0_rgba(255,255,255,0.4)]'
+                : 'glass-pill-3d text-[#0F172A] hover:text-[#2563EB]'
             }`}
             title="Toggle 3D Perspective View"
           >
@@ -442,7 +446,7 @@ export default function Map({
           onClick={() =>
             setTileMode((m) => (m === 'street' ? 'satellite' : 'street'))
           }
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-[#0F172A] shadow-xs backdrop-blur-xs hover:border-[#2563EB] hover:text-[#2563EB]"
+          className="glass-pill-3d inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-semibold text-[#0F172A] hover:text-[#2563EB]"
           title="Switch Street / Satellite layer"
         >
           <Layers className="h-3.5 w-3.5" />
@@ -454,7 +458,7 @@ export default function Map({
             href={googleMapsUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] font-semibold text-[#2563EB] shadow-xs backdrop-blur-xs hover:bg-blue-50"
+            className="glass-pill-3d inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-semibold text-[#2563EB]"
             title="Open this view in Google Maps"
           >
             <ExternalLink className="h-3.5 w-3.5" />
@@ -464,7 +468,7 @@ export default function Map({
       </div>
 
       {(showSchematicBadge || hasRoadRoute) && (
-        <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1 text-[11px] font-medium text-slate-600 shadow-xs backdrop-blur-xs">
+        <div className="glass-pill-3d pointer-events-none absolute bottom-3 left-3 z-[400] rounded-xl px-3 py-1 text-[11px] font-medium text-slate-700">
           {hasRoadRoute
             ? 'Solid blue line = Road route (OSRM / OpenStreetMap)'
             : 'Dashed line = Schematic stop-to-stop path (road routing unavailable)'}

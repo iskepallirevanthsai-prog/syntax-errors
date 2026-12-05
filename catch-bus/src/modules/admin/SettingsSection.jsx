@@ -175,7 +175,7 @@ export default function SettingsSection({ collegeSettings, feeSettings, users = 
                 required
                 value={form.name}
                 onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="NEXATHON Institute of Technology"
+                placeholder="Main College Campus"
                 className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
               />
             </div>
