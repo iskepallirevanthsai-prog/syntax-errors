@@ -27,6 +27,7 @@ import RouteTimeline from './components/RouteTimeline';
 import WaitingStatus from './components/WaitingStatus';
 import NotificationCenter from './components/NotificationCenter';
 import StudentProfile from './components/StudentProfile';
+import FeePaymentModal from './components/FeePaymentModal';
 
 const NAV_TABS = [
   { id: 'home', label: 'Home', icon: Home },
@@ -41,6 +42,8 @@ export default function StudentDashboard() {
   const [activeTab, setActiveTab] = useState('home');
   const [isChangingSelection, setIsChangingSelection] = useState(false);
   const [selectionInitialMethod, setSelectionInitialMethod] = useState('location_first');
+  const [paymentModalOpen, setPaymentModalOpen] = useState(false);
+  const [selectedReceipt, setSelectedReceipt] = useState(null);
 
   const {
     studentRecord,
@@ -53,6 +56,7 @@ export default function StudentDashboard() {
     driverName,
     college,
     stopRequest,
+    payments,
     isApproved,
     needsOnboarding,
     loading,
@@ -305,6 +309,10 @@ export default function StudentDashboard() {
               liveBus={liveBus}
               freshness={freshness}
               studentGps={studentGps}
+              onPayFee={() => {
+                setSelectedReceipt(null);
+                setPaymentModalOpen(true);
+              }}
             />
 
             <WaitingStatus
@@ -382,6 +390,10 @@ export default function StudentDashboard() {
               liveBus={liveBus}
               freshness={freshness}
               studentGps={studentGps}
+              onPayFee={() => {
+                setSelectedReceipt(null);
+                setPaymentModalOpen(true);
+              }}
             />
 
             <RouteTimeline
@@ -429,6 +441,16 @@ export default function StudentDashboard() {
             assignedRoute={assignedRoute}
             assignedStop={assignedStop}
             stopRequest={stopRequest}
+            payments={payments}
+            collegeName={college?.name}
+            onPayFee={() => {
+              setSelectedReceipt(null);
+              setPaymentModalOpen(true);
+            }}
+            onViewReceipt={(rcp) => {
+              setSelectedReceipt(rcp);
+              setPaymentModalOpen(true);
+            }}
             onChangeSelection={() => {
               setSelectionInitialMethod('location_first');
               setIsChangingSelection(true);
@@ -442,6 +464,21 @@ export default function StudentDashboard() {
           />
         )}
       </main>
+
+      <FeePaymentModal
+        isOpen={paymentModalOpen}
+        onClose={() => {
+          setPaymentModalOpen(false);
+          setSelectedReceipt(null);
+        }}
+        uid={user?.uid}
+        studentRecord={studentRecord}
+        bus={assignedBus}
+        route={assignedRoute}
+        stop={assignedStop}
+        collegeName={college?.name}
+        initialReceipt={selectedReceipt}
+      />
 
       {/* Mobile-First Bottom Navigation Bar */}
       <nav

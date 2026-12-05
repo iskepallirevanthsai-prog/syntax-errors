@@ -2,20 +2,30 @@ import {
   Briefcase,
   Building2,
   Bus,
+  CheckCircle2,
   Compass,
+  CreditCard,
+  Download,
   GraduationCap,
   Hash,
   IndianRupee,
   LogOut,
   Mail,
   MapPin,
+  Printer,
+  Receipt,
   RefreshCw,
   ShieldCheck,
   Trash2,
   User,
+  XCircle,
 } from 'lucide-react';
 import { Button, Card, StatusIndicator } from '../../../components/shared';
-import { formatCurrencyINR } from '../../../utils/formatters';
+import { formatCurrencyINR, formatDateTime } from '../../../utils/formatters';
+import {
+  downloadReceiptDocument,
+  printReceiptDocument,
+} from '../../../utils/receiptGenerator';
 
 export default function StudentProfile({
   user,
@@ -25,6 +35,10 @@ export default function StudentProfile({
   assignedRoute,
   assignedStop,
   stopRequest,
+  payments = [],
+  collegeName = 'Main College Campus',
+  onPayFee,
+  onViewReceipt,
   onChangeSelection,
   onRequestCustomStop,
   onClearSelection,
@@ -185,6 +199,14 @@ export default function StudentProfile({
                   {studentRecord.feeAdjustmentNote}
                 </p>
               )}
+              {pendingAmount > 0 && onPayFee && (
+                <div className="mt-3">
+                  <Button type="button" size="sm" onClick={onPayFee} className="w-full">
+                    <CreditCard className="h-4 w-4" />
+                    Pay Bus Fee Now ({formatCurrencyINR(pendingAmount)} Pending)
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -227,6 +249,106 @@ export default function StudentProfile({
             </Button>
           </div>
         </div>
+      </Card>
+
+      {/* Portal Payments & Automatic Receipts (Paid + Failed) */}
+      <Card
+        title={`Fee Transactions & Receipts (${payments.length})`}
+        subtitle="Automatic receipts generated for every successful or failed portal payment"
+        action={
+          pendingAmount > 0 &&
+          onPayFee && (
+            <Button size="sm" onClick={onPayFee}>
+              <CreditCard className="h-3.5 w-3.5" />
+              Pay Fee
+            </Button>
+          )
+        }
+      >
+        {payments.length === 0 ? (
+          <p className="text-xs text-slate-500">
+            No portal payment attempts recorded yet. Click Pay Fee above to pay and auto-generate a receipt.
+          </p>
+        ) : (
+          <div className="space-y-2.5">
+            {payments.map((rcp) => {
+              const isSuccess = rcp.status === 'SUCCESS';
+              return (
+                <div
+                  key={rcp.id}
+                  className={`flex flex-wrap items-center justify-between gap-2.5 rounded-xl border p-3 text-xs ${
+                    isSuccess
+                      ? 'border-emerald-200 bg-emerald-50/40'
+                      : 'border-red-200 bg-red-50/50'
+                  }`}
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          isSuccess
+                            ? 'bg-emerald-100 text-[#16A34A]'
+                            : 'bg-red-100 text-[#DC2626]'
+                        }`}
+                      >
+                        {isSuccess ? (
+                          <>
+                            <CheckCircle2 className="h-3 w-3" /> PAID
+                          </>
+                        ) : (
+                          <>
+                            <XCircle className="h-3 w-3" /> FAILED
+                          </>
+                        )}
+                      </span>
+                      <span className="font-mono font-bold text-[#0F172A]">
+                        {rcp.receiptNumber}
+                      </span>
+                      <span className="font-bold text-[#0F172A]">
+                        {formatCurrencyINR(rcp.amount)}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      {rcp.method} • {formatDateTime(rcp.timestamp)}
+                    </p>
+                    {!isSuccess && rcp.failureReason && (
+                      <p className="text-[11px] text-[#DC2626]">{rcp.failureReason}</p>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {onViewReceipt && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => onViewReceipt(rcp)}
+                      >
+                        <Receipt className="h-3.5 w-3.5" />
+                        View
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => downloadReceiptDocument(rcp, collegeName)}
+                      title="Download Receipt"
+                    >
+                      <Download className="h-3.5 w-3.5 text-[#2563EB]" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => printReceiptDocument(rcp, collegeName)}
+                      title="Print / Save PDF"
+                    >
+                      <Printer className="h-3.5 w-3.5 text-slate-600" />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </Card>
     </div>
   );

@@ -26,6 +26,7 @@ export default function AdminDashboard() {
     collegeSettings,
     feeSettings,
     stopRequests,
+    feePayments,
     stats,
     loading,
     error,
@@ -109,6 +110,7 @@ export default function AdminDashboard() {
           buses={buses}
           routes={routes}
           stopRequests={stopRequests}
+          feePayments={feePayments}
           collegeSettings={collegeSettings}
           feeSettings={feeSettings}
         />

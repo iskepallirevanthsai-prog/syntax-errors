@@ -27,6 +27,7 @@ export default function BusDetails({
   liveBus,
   freshness,
   studentGps = null,
+  onPayFee = null,
 }) {
   const orderedStops = route?.orderedStops || [];
   const arrival = computeArrivalEstimate({
@@ -238,7 +239,7 @@ export default function BusDetails({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="glass-icon-3d-amber flex h-7 w-7 shrink-0 items-center justify-center rounded-lg">
             <IndianRupee className="h-3.5 w-3.5" />
           </span>
@@ -252,11 +253,24 @@ export default function BusDetails({
               const paid = Math.max(0, Number(studentRecord?.paidAmount || 0));
               const pending = Math.max(0, fee - paid);
               const credit = Math.max(0, paid - fee);
-              return credit > 0
-                ? `${formatCurrencyINR(fee)} (Paid • Credit: ${formatCurrencyINR(credit)})`
-                : pending > 0
-                ? `${formatCurrencyINR(fee)} (${formatCurrencyINR(pending)} pending)`
-                : `${formatCurrencyINR(fee)} (Paid)`;
+              return (
+                <>
+                  {credit > 0
+                    ? `${formatCurrencyINR(fee)} (Paid • Credit: ${formatCurrencyINR(credit)})`
+                    : pending > 0
+                    ? `${formatCurrencyINR(fee)} (${formatCurrencyINR(pending)} pending)`
+                    : `${formatCurrencyINR(fee)} (Paid)`}
+                  {pending > 0 && onPayFee && (
+                    <button
+                      type="button"
+                      onClick={onPayFee}
+                      className="ml-2 inline-flex items-center rounded-md bg-[#2563EB] px-2 py-0.5 text-[10px] font-bold text-white hover:bg-blue-700"
+                    >
+                      Pay Fee
+                    </button>
+                  )}
+                </>
+              );
             })()}
           </span>
         </div>

@@ -7,6 +7,7 @@ import {
   Edit2,
   IndianRupee,
   MapPin,
+  Receipt,
   Search,
   Shield,
   Trash2,
@@ -22,6 +23,7 @@ import {
   Modal,
   StatusIndicator,
 } from '../../components/shared';
+import { ReceiptPreviewCard } from '../student/components/FeePaymentModal';
 import { useAuth } from '../../hooks/useAuth';
 import { useRoadRoute } from '../../hooks/useRoadRoute';
 import { publishAnnouncement } from '../../services/notificationService';
@@ -52,6 +54,7 @@ export default function StudentManagementSection({
   buses,
   routes,
   stopRequests = [],
+  feePayments = {},
   collegeSettings,
   feeSettings,
 }) {
@@ -94,6 +97,7 @@ export default function StudentManagementSection({
     rejectionReason: '',
   });
   const [reviewBusy, setReviewBusy] = useState(false);
+  const [receiptsModalStudent, setReceiptsModalStudent] = useState(null);
 
   const busMap = useMemo(
     () => Object.fromEntries(buses.map((b) => [b.id, b])),
@@ -848,6 +852,17 @@ export default function StudentManagementSection({
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="inline-flex items-center gap-1">
+                          {(feePayments[st.uid]?.length || 0) > 0 && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setReceiptsModalStudent(st)}
+                              title="View generated fee receipts"
+                            >
+                              <Receipt className="h-3.5 w-3.5 text-[#2563EB]" />
+                              {feePayments[st.uid].length}
+                            </Button>
+                          )}
                           {st.pendingAmount > 0 && (
                             <Button
                               size="sm"
@@ -1363,6 +1378,27 @@ export default function StudentManagementSection({
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Commuter Payment Receipts Modal */}
+      <Modal
+        isOpen={Boolean(receiptsModalStudent)}
+        onClose={() => setReceiptsModalStudent(null)}
+        title={`Payment Receipts — ${receiptsModalStudent?.name || ''}`}
+        subtitle={`${receiptsModalStudent?.rollNumber || ''} • ${
+          (feePayments[receiptsModalStudent?.uid] || []).length
+        } recorded transaction(s)`}
+        size="lg"
+      >
+        <div className="max-h-[70vh] space-y-4 overflow-y-auto pr-1">
+          {(feePayments[receiptsModalStudent?.uid] || []).map((rcp) => (
+            <ReceiptPreviewCard
+              key={rcp.id}
+              receipt={rcp}
+              collegeName={collegeSettings?.name || 'Main College Campus'}
+            />
+          ))}
+        </div>
       </Modal>
     </div>
   );

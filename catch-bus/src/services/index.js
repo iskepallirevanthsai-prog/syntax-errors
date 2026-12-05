@@ -8,4 +8,5 @@ export * from './notificationService';
 export * from './settingsService';
 export * from './stopRequestService';
 export * from './chatService';
+export * from './paymentService';
 

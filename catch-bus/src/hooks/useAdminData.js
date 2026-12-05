@@ -20,6 +20,7 @@ import {
   subscribeFeeSettings,
 } from '../services/settingsService';
 import { subscribeAllStopRequests } from '../services/stopRequestService';
+import { subscribeAllFeePayments } from '../services/paymentService';
 import {
   BUS_STATUS,
   DEFAULT_COLLEGE_SETTINGS,
@@ -48,6 +49,7 @@ export function useAdminData() {
   const [collegeSettings, setCollegeSettings] = useState(DEFAULT_COLLEGE_SETTINGS);
   const [feeSettings, setFeeSettings] = useState(DEFAULT_FEE_SETTINGS);
   const [stopRequests, setStopRequests] = useState([]);
+  const [feePayments, setFeePayments] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -124,6 +126,10 @@ export function useAdminData() {
       subscribeAllStopRequests(setStopRequests, (err) => {
         console.warn('[Admin StopRequests RTDB Notice]', err?.message || err);
         setStopRequests([]);
+      }),
+      subscribeAllFeePayments(setFeePayments, (err) => {
+        console.warn('[Admin FeePayments RTDB Notice]', err?.message || err);
+        setFeePayments({});
       }),
     ];
 
@@ -220,6 +226,7 @@ export function useAdminData() {
     collegeSettings,
     feeSettings,
     stopRequests,
+    feePayments,
     stats,
     loading,
     error,

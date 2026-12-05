@@ -208,6 +208,25 @@ busChats/{busId}/{dateKey}/{messageId} // dateKey = "YYYY-MM-DD" (temporary dail
   text: string
   chatDate: string                   // "YYYY-MM-DD"
   timestamp: number                  // Unix ms (serverTimestamp())
+
+feePayments/{uid}/{paymentId}
+  studentId: string
+  studentName: string
+  rollNumber: string
+  busNumber: string
+  routeName: string
+  stopName: string
+  amount: number
+  method: string                     // "UPI" | "Card" | "NetBanking"
+  receiptNumber: string              // "CB-RCP-YYYYMMDD-XXXX"
+  transactionRef: string
+  annualFee: number
+  paidBefore: number
+  paidAfter: number
+  balanceAfter: number
+  status: "SUCCESS" | "FAILED"
+  failureReason?: string | null
+  timestamp: number
 ```
 
 ---

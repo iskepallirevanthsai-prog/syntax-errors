@@ -8,6 +8,7 @@ import {
   subscribeStudentRecord,
 } from '../services/studentService';
 import { subscribeMyStopRequest } from '../../../services/stopRequestService';
+import { subscribeStudentPayments } from '../../../services/paymentService';
 import { DEFAULT_COLLEGE_SETTINGS, USER_STATUS } from '../../../utils/constants';
 
 export function useStudentBus() {
@@ -19,6 +20,7 @@ export function useStudentBus() {
   const [driverName, setDriverName] = useState(null);
   const [college, setCollege] = useState(DEFAULT_COLLEGE_SETTINGS);
   const [stopRequest, setStopRequest] = useState(null);
+  const [payments, setPayments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -63,6 +65,10 @@ export function useStudentBus() {
       subscribeMyStopRequest(user.uid, setStopRequest, (err) => {
         console.warn('[Student StopRequest RTDB Notice]', err?.message || err);
         setStopRequest(null);
+      }),
+      subscribeStudentPayments(user.uid, setPayments, (err) => {
+        console.warn('[Student Payments RTDB Notice]', err?.message || err);
+        setPayments([]);
       }),
     ];
 
@@ -123,6 +129,7 @@ export function useStudentBus() {
     driverName,
     college,
     stopRequest,
+    payments,
     isApproved,
     needsOnboarding,
     loading,
