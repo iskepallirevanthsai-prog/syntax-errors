@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BadgeCheck,
+  BellRing,
   Bus,
   CheckCircle2,
   Clock,
@@ -9,14 +10,19 @@ import {
   Hand,
   IndianRupee,
   LogOut,
+  Map as MapIcon,
   MapPin,
+  MessageSquare,
   Navigation,
   PauseCircle,
   Play,
   Radio,
+  Repeat,
   Send,
+  ShieldCheck,
   Square,
   Trash2,
+  User,
   Users,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -31,6 +37,7 @@ import {
 } from '../../components/shared';
 import { useAuth } from '../../hooks/useAuth';
 import { useRoadRoute } from '../../hooks/useRoadRoute';
+import { normalizeRouteIds } from '../../services/busService';
 import {
   cleanupDailyBusNotifications,
   clearLiveBusTelemetry,
@@ -38,6 +45,7 @@ import {
   deleteDriverTrip,
   sendDriverBusAlert,
   startBusTrip,
+  subscribeAllRoutesForDriver,
   subscribeBusById,
   subscribeBusDailyAttendance,
   subscribeBusFeed,
@@ -47,9 +55,16 @@ import {
   subscribeDriverProfile,
   subscribeLiveBusById,
   subscribeRouteById,
+  switchDriverActiveRoute,
   updateLiveTelemetry,
   updateTripStatus,
 } from '../../services/driverPortalService';
+import {
+  acquireDriverWakeLock,
+  getNotificationPermissionState,
+  requestDriverNotificationPermission,
+  showDriverSystemNotification,
+} from '../../utils/driverNotifications';
 import {
   DEFAULT_COLLEGE_SETTINGS,
   NOTIFICATION_TYPE,
@@ -67,6 +82,14 @@ import {
 } from '../../utils/formatters';
 import { getGoogleMapsDirectionsUrl } from '../../utils/googleMaps';
 
+const DRIVER_TABS = [
+  { id: 'trip', label: 'Trip', icon: Radio },
+  { id: 'map', label: 'Map', icon: MapIcon },
+  { id: 'stops', label: 'Stops', icon: MapPin },
+  { id: 'chat', label: 'Chat', icon: MessageSquare },
+  { id: 'profile', label: 'Profile', icon: User },
+];
+
 function formatCountdown(msRemaining) {
   const sec = Math.max(0, Math.ceil(msRemaining / 1000));
   const mins = Math.floor(sec / 60);
@@ -76,10 +99,12 @@ function formatCountdown(msRemaining) {
 
 export default function DriverDashboard() {
   const { user, profile, logout } = useAuth();
+  const [activeTab, setActiveTab] = useState('trip');
 
   const [driverRecord, setDriverRecord] = useState(null);
   const [bus, setBus] = useState(null);
   const [route, setRoute] = useState(null);
+  const [allRoutes, setAllRoutes] = useState([]);
   const [liveBus, setLiveBus] = useState(null);
   const [trips, setTrips] = useState([]);
   const [waitingMap, setWaitingMap] = useState({});
@@ -90,7 +115,10 @@ export default function DriverDashboard() {
   const [loading, setLoading] = useState(true);
   const [permError, setPermError] = useState('');
 
-  const [trackingMode, setTrackingMode] = useState(TRACKING_MODE.SIMULATION);
+  const [trackingMode, setTrackingMode] = useState(TRACKING_MODE.LIVE_GPS);
+  const [notifPerm, setNotifPerm] = useState(() => getNotificationPermissionState());
+  const [wakeLockActive, setWakeLockActive] = useState(false);
+  const [switchingRoute, setSwitchingRoute] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
   const [holdState, setHoldState] = useState(null); // { stopId, stopName, until }
   const [now, setNow] = useState(() => Date.now());
@@ -103,7 +131,10 @@ export default function DriverDashboard() {
 
   const simStepRef = useRef(0);
   const gpsWatchRef = useRef(null);
+  const wakeLockRef = useRef(null);
   const notifiedProximityRef = useRef(new Set());
+  const notifiedHoldRef = useRef(new Set());
+  const notifiedNextStopRef = useRef('');
 
   // 1-second tick for active hold countdowns
   useEffect(() => {
@@ -136,10 +167,12 @@ export default function DriverDashboard() {
     );
 
     const unsubCollege = subscribeCollegeForDriver(setCollege, handleErr);
+    const unsubAllRoutes = subscribeAllRoutesForDriver(setAllRoutes, () => {});
 
     return () => {
       unsubDriver();
       unsubCollege();
+      unsubAllRoutes();
     };
   }, [user?.uid]);
 
@@ -216,6 +249,63 @@ export default function DriverDashboard() {
   }, [trips, liveBus?.tripId]);
 
   const isTripActive = Boolean(activeTrip);
+
+  // Keep Screen Wake Lock & immediate GPS sync active while trip runs (works cleanly alongside music apps)
+  useEffect(() => {
+    let active = true;
+    const syncWakeLock = async () => {
+      if (!isTripActive) {
+        if (wakeLockRef.current) {
+          wakeLockRef.current.release?.().catch(() => {});
+          wakeLockRef.current = null;
+        }
+        if (active) setWakeLockActive(false);
+        return;
+      }
+      const lock = await acquireDriverWakeLock();
+      if (active && lock) {
+        wakeLockRef.current = lock;
+        setWakeLockActive(true);
+        lock.addEventListener?.('release', () => {
+          if (active) setWakeLockActive(false);
+        });
+      }
+    };
+
+    syncWakeLock();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && isTripActive) {
+        syncWakeLock();
+        if (trackingMode === TRACKING_MODE.LIVE_GPS && navigator.geolocation && assignedBusId) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              updateLiveTelemetry(assignedBusId, {
+                latitude: pos.coords.latitude,
+                longitude: pos.coords.longitude,
+                speedKmh: pos.coords.speed ? Math.max(0, Math.round(pos.coords.speed * 3.6)) : 0,
+                heading: Math.round(pos.coords.heading || 0),
+                accuracy: Math.round(pos.coords.accuracy || 15),
+                trackingMode: TRACKING_MODE.LIVE_GPS,
+              }).catch(() => {});
+            },
+            () => {},
+            { enableHighAccuracy: true, maximumAge: 5000, timeout: 8000 }
+          );
+        }
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (wakeLockRef.current) {
+        wakeLockRef.current.release?.().catch(() => {});
+        wakeLockRef.current = null;
+      }
+    };
+  }, [isTripActive, trackingMode, assignedBusId]);
 
   // Auto-release driver's manual hold if timer expires
   useEffect(() => {
@@ -487,11 +577,16 @@ export default function DriverDashboard() {
         }
       }
 
-      // Within 100 meters (0.1 km) -> auto-notify arrival
-      if (distKm <= 0.1) {
+      // Within 120 meters (0.12 km) -> auto-notify arrival, mark stop RED (completed), advance currentStopIndex
+      if (distKm <= 0.12) {
         const arrivedKey = `${activeTrip.id}:${stop.id}:arrived`;
         if (!notifiedProximityRef.current.has(arrivedKey)) {
           notifiedProximityRef.current.add(arrivedKey);
+          const nextIdx = Math.min(stops.length, idx + 1);
+          updateLiveTelemetry(assignedBusId, {
+            [`completedStopIds/${stop.id}`]: true,
+            currentStopIndex: nextIdx,
+          }).catch(() => {});
           sendDriverBusAlert({
             busId: assignedBusId,
             senderId: user.uid,
@@ -501,6 +596,7 @@ export default function DriverDashboard() {
             title: `Bus ${bus.busNumber} Arrived at ${stop.name}`,
             message: `Bus ${bus.busNumber} has reached ${stop.name}.`,
           }).catch((err) => console.error('Arrival alert error:', err));
+          toast.success(`Crossed "${stop.name}" — marked completed (Red) on route map.`);
         }
       }
     });
@@ -576,6 +672,119 @@ export default function DriverDashboard() {
     };
   }, [todayAttendanceMap, tomorrowAttendanceMap]);
 
+  // Planned multi-route list for this bus
+  const plannedRoutes = useMemo(() => {
+    const ids = normalizeRouteIds(bus?.routeId, bus?.routeIds);
+    const byId = Object.fromEntries(allRoutes.map((r) => [r.id, r]));
+    return ids.map((id) => byId[id] || (route?.id === id ? route : null)).filter(Boolean);
+  }, [bus?.routeId, bus?.routeIds, allRoutes, route]);
+
+  // Enrich stops with crossed/completed state + live Next Stop pointer
+  const enrichedStops = useMemo(() => {
+    const ordered = route?.orderedStops || [];
+    const currentIdx = Number(liveBus?.currentStopIndex ?? 0);
+    return ordered.map((s, idx) => ({
+      ...s,
+      isCompleted: Boolean(
+        liveBus?.completedStopIds?.[s.id] || (isTripActive && idx < currentIdx)
+      ),
+    }));
+  }, [route?.orderedStops, liveBus?.completedStopIds, liveBus?.currentStopIndex, isTripActive]);
+
+  const nextStopInfo = useMemo(() => {
+    const nextIdx = enrichedStops.findIndex((s) => !s.isCompleted);
+    if (nextIdx < 0) return null;
+    const stop = enrichedStops[nextIdx];
+    const waitInfo = waitingByStop[stop.id] || { presentCount: 0, holdCount: 0, maxHoldUntil: 0 };
+    const todayStop = dailyAttendanceSummary.today.byStop[stop.id] || { coming: 0, notComing: 0 };
+    return {
+      stop,
+      index: nextIdx,
+      presentCount: waitInfo.presentCount,
+      holdCount: waitInfo.holdCount,
+      comingToday: todayStop.coming,
+    };
+  }, [enrichedStops, waitingByStop, dailyAttendanceSummary.today.byStop]);
+
+  // Background OS Notifications: Hold / Wait Requests (pops up even while playing Music or in other apps)
+  useEffect(() => {
+    if (!isTripActive || !bus) return;
+    const stopMap = Object.fromEntries((route?.orderedStops || []).map((s) => [s.id, s]));
+
+    activeHoldRequests.forEach((req) => {
+      const key = `${req.uid}:${req.holdUntil}`;
+      if (notifiedHoldRef.current.has(key)) return;
+      notifiedHoldRef.current.add(key);
+
+      const stopObj = stopMap[req.stopId];
+      const stopName = stopObj?.name || 'Stop';
+      const present = waitingByStop[req.stopId]?.presentCount || 1;
+      const body = `Commuter requested ${req.holdMinutes} min hold at ${stopName} (${present} present now).`;
+      toast(`⏳ Hold request at ${stopName} (${req.holdMinutes}m)`, { duration: 5000 });
+      showDriverSystemNotification({
+        title: `Bus ${bus.busNumber} — Wait Request (${stopName})`,
+        body,
+        tag: `hold-${req.stopId}`,
+      });
+    });
+  }, [isTripActive, bus, activeHoldRequests, route?.orderedStops, waitingByStop]);
+
+  // Background OS Notifications: Next Stop Commuter Count whenever Next Stop advances
+  useEffect(() => {
+    if (!isTripActive || !activeTrip?.id || !bus || !nextStopInfo) return;
+    const key = `${activeTrip.id}:next:${nextStopInfo.stop.id}`;
+    if (notifiedNextStopRef.current === key) return;
+    notifiedNextStopRef.current = key;
+
+    const { stop, index, presentCount, holdCount, comingToday } = nextStopInfo;
+    const holdText = holdCount > 0 ? ` • ${holdCount} Hold Request(s)` : '';
+    showDriverSystemNotification({
+      title: `Next Stop #${index + 1}: ${stop.name}`,
+      body: `${presentCount} waiting/present • ${comingToday} coming today${holdText}`,
+      tag: `next-stop-${bus.id}`,
+    });
+  }, [isTripActive, activeTrip?.id, bus, nextStopInfo]);
+
+  const handleEnableNotifications = async () => {
+    const result = await requestDriverNotificationPermission();
+    setNotifPerm(result);
+    if (result === 'granted') {
+      toast.success('Background OS notifications enabled! Alerts will show even over Music/other apps.');
+    } else if (result === 'denied') {
+      toast.error('Notifications blocked in browser settings. Enable them in Site Settings.');
+    } else {
+      toast('System notifications are not supported on this browser.');
+    }
+  };
+
+  const handleSwitchPlannedRoute = async (nextRouteId) => {
+    if (!assignedBusId || !nextRouteId || nextRouteId === bus?.routeId) return;
+    setSwitchingRoute(true);
+    try {
+      await switchDriverActiveRoute(assignedBusId, nextRouteId);
+      const nextR = plannedRoutes.find((r) => r.id === nextRouteId);
+      toast.success(`Switched active route to "${nextR?.name || 'Selected Route'}".`);
+    } catch (err) {
+      toast.error(err?.message || 'Unable to switch route.');
+    } finally {
+      setSwitchingRoute(false);
+    }
+  };
+
+  const handleMarkStopCompleted = async (stop, idx) => {
+    if (!assignedBusId) return;
+    try {
+      const nextIdx = Math.min(enrichedStops.length, idx + 1);
+      await updateLiveTelemetry(assignedBusId, {
+        [`completedStopIds/${stop.id}`]: true,
+        currentStopIndex: nextIdx,
+      });
+      toast.success(`Marked "${stop.name}" crossed (Red).`);
+    } catch (err) {
+      toast.error(err?.message || 'Unable to mark stop completed.');
+    }
+  };
+
   const handleClearDailyTripAlerts = async () => {
     if (!assignedBusId) return;
     try {
@@ -604,7 +813,12 @@ export default function DriverDashboard() {
         };
       simStepRef.current = 0;
       notifiedProximityRef.current = new Set();
+      notifiedHoldRef.current = new Set();
+      notifiedNextStopRef.current = '';
       setHoldState(null);
+      if (notifPerm === 'default') {
+        requestDriverNotificationPermission().then(setNotifPerm).catch(() => {});
+      }
       await startBusTrip({
         busId: assignedBusId,
         driverId: user.uid,
@@ -760,45 +974,95 @@ export default function DriverDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] p-4 sm:p-6">
-      <div className="mx-auto max-w-6xl space-y-6">
-        {/* Header */}
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-xs">
-          <div className="flex items-center gap-3">
+    <div className="min-h-screen bg-[#F8FAFC] pb-24 sm:pb-8">
+      {/* Top Sticky Driver App Bar */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-xs">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
             <img
               src="/logo.jpg"
               alt="Catch Bus Logo"
-              className="h-11 w-11 rounded-xl border border-slate-200 bg-white object-contain p-0.5 shadow-xs"
+              className="h-10 w-10 shrink-0 rounded-xl border border-slate-200 bg-white object-contain p-0.5 shadow-xs"
             />
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold text-[#0F172A]">
-                  Catch Bus — Driver Portal
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h1 className="truncate text-sm font-bold text-[#0F172A] sm:text-base">
+                  {bus ? `Bus ${bus.busNumber}` : 'Catch Bus — Driver'}
                 </h1>
                 {(driverRecord?.driverCode || profile?.driverCode) && (
-                  <span className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-mono text-xs font-bold text-indigo-700">
-                    <BadgeCheck className="h-3.5 w-3.5" />
+                  <span className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-700">
+                    <BadgeCheck className="h-3 w-3" />
                     {driverRecord?.driverCode || profile?.driverCode}
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-500">
-                Driver: {driverRecord?.name || profile?.name || user?.email}
+              <p className="truncate text-[11px] text-slate-500">
+                {driverRecord?.name || profile?.name || user?.email}
+                {route ? ` • ${route.name}` : ''}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2">
             <StatusIndicator
               status={activeTrip?.status || liveBus?.status || TRIP_STATUS.NOT_STARTED}
             />
-            <Button variant="secondary" size="sm" onClick={logout}>
-              <LogOut className="h-4 w-4" />
-              Sign Out
-            </Button>
+            <button
+              type="button"
+              onClick={logout}
+              title="Sign Out"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Sign Out</span>
+            </button>
           </div>
-        </header>
+        </div>
 
+        {/* Desktop / Tablet Top Navigation Pills */}
+        {assignedBusId && bus && (
+          <div className="mx-auto hidden max-w-6xl items-center gap-2 border-t border-slate-100 px-6 py-2 sm:flex">
+            {DRIVER_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                    isActive
+                      ? 'bg-[#2563EB] text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-slate-100 hover:text-[#0F172A]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{tab.label}</span>
+                  {tab.id === 'stops' && activeHoldRequests.length > 0 && (
+                    <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#DC2626] px-1 text-[10px] font-bold text-white">
+                      {activeHoldRequests.length}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+            <div className="ml-auto flex items-center gap-2 text-[11px] text-slate-500">
+              <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 font-medium">
+                <Users className="h-3 w-3 text-[#2563EB]" />
+                {totalWaitingCount} present
+              </span>
+              {notifPerm === 'granted' && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 font-medium text-[#16A34A]">
+                  <BellRing className="h-3 w-3" />
+                  BG Alerts On
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+      </header>
+
+      <main className="mx-auto max-w-6xl space-y-4 px-3 py-4 sm:px-6 sm:py-6">
         {permError && (
           <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-[#DC2626]">
             <p className="font-semibold">Database Permission Notice</p>
@@ -818,87 +1082,17 @@ export default function DriverDashboard() {
           </Card>
         ) : (
           <>
-            {/* Top Summary Row */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-              <Card>
-                <p className="text-xs font-medium text-slate-500">Assigned Bus</p>
-                <p className="mt-1 text-xl font-bold text-[#0F172A]">{bus.busNumber}</p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {bus.registrationNumber} • {bus.capacity} seats
-                </p>
-              </Card>
-
-              <Card>
-                <p className="text-xs font-medium text-slate-500">Assigned Route</p>
-                <p className="mt-1 truncate text-base font-bold text-[#0F172A]">
-                  {route?.name || 'No route assigned'}
-                </p>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Departs: {bus.departureTime || '—'}
-                </p>
-              </Card>
-
-              <Card>
-                <p className="text-xs font-medium text-slate-500">Present / Daily Plan</p>
-                <p className="mt-1 flex items-center gap-2 text-xl font-bold text-[#0F172A]">
-                  <Users className="h-5 w-5 text-[#2563EB]" />
-                  {totalWaitingCount}
-                  <span className="text-xs font-medium text-slate-400">present now</span>
-                </p>
-                <p className="mt-0.5 text-[11px] text-slate-600">
-                  Morning: <strong>{dailyAttendanceSummary.today.coming}</strong> in /{' '}
-                  {dailyAttendanceSummary.today.notComing} off
-                </p>
-                <p className="text-[11px] text-[#2563EB]">
-                  Tomorrow ({formatShortDate(1)}):{' '}
-                  <strong>{dailyAttendanceSummary.tomorrow.coming}</strong> coming
-                </p>
-              </Card>
-
-              <Card>
-                <p className="text-xs font-medium text-slate-500">Monthly Salary</p>
-                <p className="mt-1 flex items-center gap-1.5 text-xl font-bold text-[#0F172A]">
-                  <IndianRupee className="h-4 w-4 text-[#16A34A]" />
-                  {formatCurrencyINR(driverRecord?.salary || 0)}
-                </p>
-                <span
-                  className={`mt-1 inline-block rounded px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                    driverRecord?.salaryStatus === 'paid'
-                      ? 'bg-emerald-50 text-[#16A34A]'
-                      : 'bg-amber-50 text-amber-700'
-                  }`}
-                >
-                  {driverRecord?.salaryStatus === 'paid' ? 'Paid' : 'Pending'}
-                </span>
-              </Card>
-
-              <Card>
-                <p className="text-xs font-medium text-slate-500">Live Telemetry</p>
-                <div className="mt-1.5 flex items-center gap-2">
-                  <StatusIndicator status={getLiveFreshness(liveBus?.lastUpdated)} />
-                  <span className="text-xs text-slate-500">
-                    {formatRelativeTime(liveBus?.lastUpdated)}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  Mode: {trackingMode === TRACKING_MODE.LIVE_GPS ? 'Live GPS' : 'Simulation'}
-                </p>
-              </Card>
-            </div>
-
-            {/* Active Bus Hold / 500m Proximity Banner */}
-            {(isHolding || approachingStopInfo?.distanceKm <= 0.5 || activeHoldRequests.length > 0) && (
-              <div className="space-y-3">
+            {/* Live Hold / 500m Proximity Banners (always visible at top on active alerts) */}
+            {(isHolding || (approachingStopInfo && approachingStopInfo.distanceKm <= 0.5)) && (
+              <div className="space-y-2.5">
                 {isHolding && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-5 py-3.5 text-xs text-amber-950">
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950">
                     <div className="flex items-center gap-2.5">
-                      <PauseCircle className="h-5 w-5 text-[#F59E0B]" />
+                      <PauseCircle className="h-5 w-5 shrink-0 text-[#F59E0B]" />
                       <div>
-                        <p className="font-bold">
-                          Bus Stopped &amp; Holding at {holdState.stopName}
-                        </p>
+                        <p className="font-bold">Holding at {holdState.stopName}</p>
                         <p className="mt-0.5 text-amber-800">
-                          Countdown remaining:{' '}
+                          Remaining:{' '}
                           <strong className="font-mono text-sm">
                             {formatCountdown(holdState.until - now)}
                           </strong>
@@ -906,21 +1100,21 @@ export default function DriverDashboard() {
                       </div>
                     </div>
                     <Button size="sm" variant="primary" onClick={handleResumeFromHold}>
-                      All Boarded — Resume Bus
+                      All Boarded — Resume
                     </Button>
                   </div>
                 )}
 
                 {approachingStopInfo && approachingStopInfo.distanceKm <= 0.5 && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50 px-5 py-3 text-xs text-blue-950">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-950">
                     <div className="flex items-center gap-2">
-                      <Radio className="h-4 w-4 animate-pulse text-[#2563EB]" />
+                      <Radio className="h-4 w-4 shrink-0 animate-pulse text-[#2563EB]" />
                       <span>
                         <strong>
-                          Within {Math.round(approachingStopInfo.distanceKm * 1000)}m of Stop #
+                          {Math.round(approachingStopInfo.distanceKm * 1000)}m to Stop #
                           {approachingStopInfo.index + 1}: {approachingStopInfo.stop.name}
                         </strong>{' '}
-                        — students &amp; faculty automatically notified.
+                        ({waitingByStop[approachingStopInfo.stop.id]?.presentCount || 0} present)
                       </span>
                     </div>
                     {!isHolding && (
@@ -936,7 +1130,7 @@ export default function DriverDashboard() {
                         }
                       >
                         <PauseCircle className="h-3.5 w-3.5 text-amber-600" />
-                        Stop &amp; Wait Here
+                        Hold Bus
                       </Button>
                     )}
                   </div>
@@ -944,258 +1138,418 @@ export default function DriverDashboard() {
               </div>
             )}
 
-            {/* Main Controls + Map */}
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-              {/* Left Controls */}
-              <div className="space-y-6 lg:col-span-5">
-                <Card
-                  title="Trip & Tracking Controls"
-                  subtitle="Broadcast live location & 500m stop alerts"
-                >
-                  <div className="space-y-4">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                        Location Source
-                      </label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setTrackingMode(TRACKING_MODE.SIMULATION)}
-                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                            trackingMode === TRACKING_MODE.SIMULATION
-                              ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
-                              : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                          }`}
-                        >
-                          Simulation Mode
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setTrackingMode(TRACKING_MODE.LIVE_GPS)}
-                          className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                            trackingMode === TRACKING_MODE.LIVE_GPS
-                              ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
-                              : 'border-slate-200 text-slate-600 hover:bg-slate-50'
-                          }`}
-                        >
-                          Live Device GPS
-                        </button>
-                      </div>
+            {/* TAB 1: TRIP & CONTROLS */}
+            {activeTab === 'trip' && (
+              <div className="space-y-4">
+                {/* Mobile-Friendly Quick Summary Cards */}
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  <Card>
+                    <p className="text-[11px] font-medium text-slate-500">Next Upcoming Stop</p>
+                    <p className="mt-1 truncate text-sm font-bold text-[#0F172A]">
+                      {nextStopInfo
+                        ? `#${nextStopInfo.index + 1} ${nextStopInfo.stop.name}`
+                        : enrichedStops.length > 0
+                        ? 'All Stops Completed'
+                        : 'No Stops Set'}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-[#2563EB]">
+                      {nextStopInfo
+                        ? `${nextStopInfo.presentCount} present • ${nextStopInfo.comingToday} coming${
+                            nextStopInfo.holdCount > 0 ? ` • ${nextStopInfo.holdCount} hold` : ''
+                          }`
+                        : 'Destination: College Campus'}
+                    </p>
+                  </Card>
+
+                  <Card>
+                    <p className="text-[11px] font-medium text-slate-500">Wait &amp; Daily Plan</p>
+                    <p className="mt-1 flex items-center gap-1.5 text-base font-bold text-[#0F172A]">
+                      <Users className="h-4 w-4 text-[#2563EB]" />
+                      {totalWaitingCount}
+                      <span className="text-[11px] font-medium text-slate-400">waiting now</span>
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-600">
+                      Morning: <strong>{dailyAttendanceSummary.today.coming}</strong> in • Tomorrow:{' '}
+                      <strong>{dailyAttendanceSummary.tomorrow.coming}</strong>
+                    </p>
+                  </Card>
+
+                  <Card>
+                    <p className="text-[11px] font-medium text-slate-500">Active Route</p>
+                    <p className="mt-1 truncate text-sm font-bold text-[#0F172A]">
+                      {route?.name || 'No route assigned'}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      Departs: {bus.departureTime || '—'} • {enrichedStops.filter((s) => s.isCompleted).length}/
+                      {enrichedStops.length} crossed
+                    </p>
+                  </Card>
+
+                  <Card>
+                    <p className="text-[11px] font-medium text-slate-500">Telemetry &amp; BG</p>
+                    <div className="mt-1 flex items-center gap-1.5">
+                      <StatusIndicator status={getLiveFreshness(liveBus?.lastUpdated)} />
+                      <span className="text-[11px] text-slate-500">
+                        {formatRelativeTime(liveBus?.lastUpdated)}
+                      </span>
                     </div>
+                    <p className="mt-0.5 text-[11px] text-slate-500">
+                      {trackingMode === TRACKING_MODE.LIVE_GPS ? 'Live GPS' : 'Simulation'}
+                      {wakeLockActive ? ' • Wake Lock' : ''}
+                    </p>
+                  </Card>
+                </div>
 
-                    {!isTripActive ? (
-                      <div className="space-y-2">
-                        <Button
-                          onClick={handleStartTrip}
-                          loading={busyAction}
-                          className="w-full"
-                          size="lg"
-                        >
-                          <Play className="h-4 w-4" />
-                          Start Trip
-                        </Button>
-                        {liveBus && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={handleClearLivePin}
-                            className="w-full text-slate-500 hover:text-[#DC2626]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            Clear Last GPS Marker
-                          </Button>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-medium text-emerald-900">
-                          <Radio className="h-4 w-4 animate-pulse text-[#16A34A]" />
-                          {isHolding
-                            ? `Stopped / Holding (${formatCountdown(holdState.until - now)})`
-                            : `Trip Active (${activeTrip.status}) — auto-notifying within 500m`}
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          {activeTrip.status !== TRIP_STATUS.ON_ROUTE && (
-                            <Button
-                              variant="success"
-                              onClick={() => handleStatusChange(TRIP_STATUS.ON_ROUTE)}
-                              loading={busyAction}
-                            >
-                              Resume On Route
-                            </Button>
-                          )}
-                          {activeTrip.status !== TRIP_STATUS.DELAYED && (
-                            <Button
-                              variant="secondary"
-                              onClick={() => handleStatusChange(TRIP_STATUS.DELAYED)}
-                              loading={busyAction}
-                            >
-                              <Clock className="h-3.5 w-3.5 text-amber-600" />
-                              Mark Delayed
-                            </Button>
-                          )}
-                          <Button
-                            variant="danger"
-                            onClick={() => handleStatusChange(TRIP_STATUS.BREAKDOWN)}
-                            loading={busyAction}
-                          >
-                            <AlertTriangle className="h-3.5 w-3.5" />
-                            Breakdown
-                          </Button>
-                          <Button
-                            variant="primary"
-                            onClick={() => handleStatusChange(TRIP_STATUS.COMPLETED)}
-                            loading={busyAction}
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Complete Trip
-                          </Button>
-                        </div>
-
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleStatusChange(TRIP_STATUS.CANCELLED)}
-                          className="w-full text-[#DC2626]"
-                        >
-                          <Square className="h-3.5 w-3.5" />
-                          Cancel Trip
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                </Card>
-
-                {/* Send Bus Alert */}
-                <Card
-                  title="Send Bus Alert"
-                  subtitle={`Broadcast to commuters riding Bus ${bus.busNumber}`}
-                >
-                  <form onSubmit={handleSendAlert} className="space-y-3">
-                    <select
-                      value={alertForm.type}
-                      onChange={(e) =>
-                        setAlertForm((p) => ({ ...p, type: e.target.value }))
-                      }
-                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs focus:border-[#2563EB] focus:outline-none"
-                    >
-                      <option value={NOTIFICATION_TYPE.DELAY}>Delay Alert</option>
-                      <option value={NOTIFICATION_TYPE.EMERGENCY}>Emergency</option>
-                      <option value={NOTIFICATION_TYPE.TRIP_UPDATE}>Trip Update</option>
-                    </select>
-                    <input
-                      type="text"
-                      required
-                      value={alertForm.title}
-                      onChange={(e) =>
-                        setAlertForm((p) => ({ ...p, title: e.target.value }))
-                      }
-                      placeholder="e.g., Traffic delay near Main Circle"
-                      className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs focus:border-[#2563EB] focus:outline-none"
-                    />
-                    <textarea
-                      required
-                      rows={2}
-                      value={alertForm.message}
-                      onChange={(e) =>
-                        setAlertForm((p) => ({ ...p, message: e.target.value }))
-                      }
-                      placeholder="Running 10 minutes behind schedule."
-                      className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
-                    />
-                    <Button type="submit" loading={sendingAlert} className="w-full" size="sm">
-                      <Send className="h-3.5 w-3.5" />
-                      Send Bus Alert
-                    </Button>
-                  </form>
-
-                  {busAlerts.length > 0 && (
-                    <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-[11px] font-semibold text-slate-500">
-                          Today&apos;s Bus Alerts ({busAlerts.length})
-                        </p>
-                        <button
-                          type="button"
-                          onClick={handleClearDailyTripAlerts}
-                          className="text-[11px] font-semibold text-[#DC2626] hover:underline"
-                        >
-                          Clear Trip Alerts
-                        </button>
-                      </div>
-                      {busAlerts.slice(0, 4).map((a) => (
-                        <div
-                          key={a.id}
-                          className="rounded-lg bg-slate-50 p-2 text-xs text-slate-600"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-[#0F172A]">{a.title}</span>
-                            <div className="flex items-center gap-1.5">
-                              <span className="text-[10px] text-slate-400">
-                                {formatRelativeTime(a.timestamp)}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteAlert(a.id)}
-                                title="Delete alert"
-                                className="rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-[#DC2626]"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            </div>
-                          </div>
-                          <p className="mt-0.5 text-[11px]">{a.message}</p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </Card>
-
-                {/* Driver Recent Trips */}
-                {trips.length > 0 && (
-                  <Card title={`Recent Trips (${trips.length})`}>
-                    <div className="max-h-52 space-y-2 overflow-y-auto pr-1">
-                      {trips.slice(0, 6).map((trip) => {
-                        const canDelete =
-                          trip.status === TRIP_STATUS.COMPLETED ||
-                          trip.status === TRIP_STATUS.CANCELLED;
+                {/* Multi-Route Switcher when Bus covers 2+ routes */}
+                {plannedRoutes.length >= 2 && (
+                  <Card
+                    title={
+                      <span className="inline-flex items-center gap-2">
+                        <Repeat className="h-4 w-4 text-[#2563EB]" />
+                        Multi-Route Plan ({plannedRoutes.length} Routes Assigned)
+                      </span>
+                    }
+                    subtitle="Switch active route anytime when this bus covers a different route"
+                  >
+                    <div className="flex flex-wrap gap-2">
+                      {plannedRoutes.map((r) => {
+                        const isActiveRoute = r.id === bus.routeId;
                         return (
-                          <div
-                            key={trip.id}
-                            className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                          <button
+                            key={r.id}
+                            type="button"
+                            disabled={switchingRoute}
+                            onClick={() => handleSwitchPlannedRoute(r.id)}
+                            className={`rounded-xl border px-3.5 py-2 text-left text-xs transition-all ${
+                              isActiveRoute
+                                ? 'border-[#2563EB] bg-blue-50 font-bold text-[#2563EB] ring-2 ring-[#2563EB]/20'
+                                : 'border-slate-200 bg-white font-medium text-slate-700 hover:border-slate-300'
+                            }`}
                           >
-                            <div className="flex items-center gap-2">
-                              <StatusIndicator status={trip.status} />
-                              <span className="text-[11px] text-slate-400">
-                                {formatRelativeTime(trip.startedAt)}
-                              </span>
-                            </div>
-                            {canDelete && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteTrip(trip.id)}
-                                title="Delete trip record"
-                                className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-[#DC2626]"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            )}
-                          </div>
+                            <p>{r.name}</p>
+                            <p className="text-[10px] font-normal text-slate-500">
+                              {r.orderedStops?.length || 0} stops • {r.origin}
+                            </p>
+                          </button>
                         );
                       })}
                     </div>
                   </Card>
                 )}
-              </div>
 
-              {/* Right Map & Per-Stop Present + Hold Controls */}
-              <div className="space-y-6 lg:col-span-7">
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                  {/* Left: Start/End Trip + Background Music Mode */}
+                  <div className="space-y-4 lg:col-span-6">
+                    <Card
+                      title="Trip &amp; Background Tracking"
+                      subtitle="Turn on Net + GPS, start trip, and freely play music or use other apps"
+                    >
+                      <div className="space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
+                          <div className="min-w-0">
+                            <p className="font-semibold text-[#0F172A]">
+                              Background Pop-up Alerts (Works Over Music)
+                            </p>
+                            <p className="text-[11px] text-slate-500">
+                              {notifPerm === 'granted'
+                                ? 'Active — Next Stop waiting counts & Wait Requests pop up in notification tray.'
+                                : 'Allow notifications so Hold requests & Next Stop counts notify you in background.'}
+                            </p>
+                          </div>
+                          {notifPerm !== 'granted' ? (
+                            <Button size="sm" variant="secondary" onClick={handleEnableNotifications}>
+                              <BellRing className="h-3.5 w-3.5 text-[#2563EB]" />
+                              Enable Alerts
+                            </Button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-semibold text-[#16A34A]">
+                              <ShieldCheck className="h-3.5 w-3.5" />
+                              Ready
+                            </span>
+                          )}
+                        </div>
+
+                        <div>
+                          <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                            Location Source
+                          </label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setTrackingMode(TRACKING_MODE.LIVE_GPS)}
+                              className={`rounded-xl border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                                trackingMode === TRACKING_MODE.LIVE_GPS
+                                  ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
+                                  : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              Live Device GPS
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setTrackingMode(TRACKING_MODE.SIMULATION)}
+                              className={`rounded-xl border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                                trackingMode === TRACKING_MODE.SIMULATION
+                                  ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
+                                  : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              Simulation Mode
+                            </button>
+                          </div>
+                        </div>
+
+                        {!isTripActive ? (
+                          <div className="space-y-2">
+                            <Button
+                              onClick={handleStartTrip}
+                              loading={busyAction}
+                              className="w-full"
+                              size="lg"
+                            >
+                              <Play className="h-4 w-4" />
+                              Start Trip Automatically
+                            </Button>
+                            {liveBus && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={handleClearLivePin}
+                                className="w-full text-slate-500 hover:text-[#DC2626]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Clear Last GPS Marker
+                              </Button>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="space-y-2.5">
+                            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 text-xs font-medium text-emerald-900">
+                              <Radio className="h-4 w-4 shrink-0 animate-pulse text-[#16A34A]" />
+                              <span>
+                                {isHolding
+                                  ? `Stopped / Holding (${formatCountdown(holdState.until - now)})`
+                                  : `Trip Running (${activeTrip.status}) — GPS & BG Alerts Active`}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2">
+                              {activeTrip.status !== TRIP_STATUS.ON_ROUTE && (
+                                <Button
+                                  variant="success"
+                                  onClick={() => handleStatusChange(TRIP_STATUS.ON_ROUTE)}
+                                  loading={busyAction}
+                                >
+                                  Resume On Route
+                                </Button>
+                              )}
+                              {activeTrip.status !== TRIP_STATUS.DELAYED && (
+                                <Button
+                                  variant="secondary"
+                                  onClick={() => handleStatusChange(TRIP_STATUS.DELAYED)}
+                                  loading={busyAction}
+                                >
+                                  <Clock className="h-3.5 w-3.5 text-amber-600" />
+                                  Mark Delayed
+                                </Button>
+                              )}
+                              <Button
+                                variant="danger"
+                                onClick={() => handleStatusChange(TRIP_STATUS.BREAKDOWN)}
+                                loading={busyAction}
+                              >
+                                <AlertTriangle className="h-3.5 w-3.5" />
+                                Breakdown
+                              </Button>
+                              <Button
+                                variant="primary"
+                                onClick={() => handleStatusChange(TRIP_STATUS.COMPLETED)}
+                                loading={busyAction}
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Complete Trip
+                              </Button>
+                            </div>
+
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleStatusChange(TRIP_STATUS.CANCELLED)}
+                              className="w-full text-[#DC2626]"
+                            >
+                              <Square className="h-3.5 w-3.5" />
+                              Cancel Trip
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    </Card>
+
+                    {trips.length > 0 && (
+                      <Card title={`Recent Trips (${trips.length})`}>
+                        <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
+                          {trips.slice(0, 6).map((trip) => {
+                            const canDelete =
+                              trip.status === TRIP_STATUS.COMPLETED ||
+                              trip.status === TRIP_STATUS.CANCELLED;
+                            return (
+                              <div
+                                key={trip.id}
+                                className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
+                              >
+                                <div className="flex items-center gap-2">
+                                  <StatusIndicator status={trip.status} />
+                                  <span className="text-[11px] text-slate-400">
+                                    {formatRelativeTime(trip.startedAt)}
+                                  </span>
+                                </div>
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteTrip(trip.id)}
+                                    title="Delete trip record"
+                                    className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-[#DC2626]"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </Card>
+                    )}
+                  </div>
+
+                  {/* Right: Broadcast Alert + Recent Bus Alerts */}
+                  <div className="space-y-4 lg:col-span-6">
+                    <Card
+                      title="Send Bus Alert"
+                      subtitle={`Broadcast to commuters riding Bus ${bus.busNumber}`}
+                    >
+                      <form onSubmit={handleSendAlert} className="space-y-3">
+                        <select
+                          value={alertForm.type}
+                          onChange={(e) =>
+                            setAlertForm((p) => ({ ...p, type: e.target.value }))
+                          }
+                          className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-xs focus:border-[#2563EB] focus:outline-none"
+                        >
+                          <option value={NOTIFICATION_TYPE.DELAY}>Delay Alert</option>
+                          <option value={NOTIFICATION_TYPE.EMERGENCY}>Emergency</option>
+                          <option value={NOTIFICATION_TYPE.TRIP_UPDATE}>Trip Update</option>
+                        </select>
+                        <input
+                          type="text"
+                          required
+                          value={alertForm.title}
+                          onChange={(e) =>
+                            setAlertForm((p) => ({ ...p, title: e.target.value }))
+                          }
+                          placeholder="e.g., Traffic delay near Main Circle"
+                          className="h-10 w-full rounded-lg border border-slate-300 px-3 text-xs focus:border-[#2563EB] focus:outline-none"
+                        />
+                        <textarea
+                          required
+                          rows={2}
+                          value={alertForm.message}
+                          onChange={(e) =>
+                            setAlertForm((p) => ({ ...p, message: e.target.value }))
+                          }
+                          placeholder="Running 10 minutes behind schedule."
+                          className="w-full rounded-lg border border-slate-300 p-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+                        />
+                        <Button type="submit" loading={sendingAlert} className="w-full" size="sm">
+                          <Send className="h-3.5 w-3.5" />
+                          Send Bus Alert
+                        </Button>
+                      </form>
+
+                      {busAlerts.length > 0 && (
+                        <div className="mt-4 space-y-2 border-t border-slate-100 pt-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-[11px] font-semibold text-slate-500">
+                              Today&apos;s Bus Alerts ({busAlerts.length})
+                            </p>
+                            <button
+                              type="button"
+                              onClick={handleClearDailyTripAlerts}
+                              className="text-[11px] font-semibold text-[#DC2626] hover:underline"
+                            >
+                              Clear Trip Alerts
+                            </button>
+                          </div>
+                          {busAlerts.slice(0, 5).map((a) => (
+                            <div
+                              key={a.id}
+                              className="rounded-lg bg-slate-50 p-2.5 text-xs text-slate-600"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-[#0F172A]">{a.title}</span>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[10px] text-slate-400">
+                                    {formatRelativeTime(a.timestamp)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteAlert(a.id)}
+                                    title="Delete alert"
+                                    className="rounded p-0.5 text-slate-400 hover:bg-red-50 hover:text-[#DC2626]"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              </div>
+                              <p className="mt-0.5 text-[11px]">{a.message}</p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </Card>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2: LIVE ROUTE MAP (Red Completed Stops + 3D Bus + Road Route) */}
+            {activeTab === 'map' && (
+              <div className="space-y-3">
+                {nextStopInfo && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-white px-4 py-3 text-xs shadow-2xs">
+                    <div>
+                      <p className="text-[10px] font-bold tracking-wide text-[#2563EB] uppercase">
+                        Next Stop • #{nextStopInfo.index + 1}
+                      </p>
+                      <p className="text-sm font-bold text-[#0F172A]">
+                        {nextStopInfo.stop.name}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {nextStopInfo.presentCount} waiting now • {nextStopInfo.comingToday} coming today
+                        {nextStopInfo.holdCount > 0
+                          ? ` • ${nextStopInfo.holdCount} Hold Request`
+                          : ''}
+                      </p>
+                    </div>
+                    {isTripActive && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          handleMarkStopCompleted(nextStopInfo.stop, nextStopInfo.index)
+                        }
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5 text-[#DC2626]" />
+                        Mark Crossed (Red)
+                      </Button>
+                    )}
+                  </div>
+                )}
+
                 <Card
                   title="Live Route Map"
                   subtitle={
                     route
-                      ? `${route.origin} → ${route.destination}`
+                      ? `${route.origin} → ${route.destination} (Red = Crossed stops)`
                       : 'College campus destination'
                   }
                   action={
@@ -1213,13 +1567,13 @@ export default function DriverDashboard() {
                         className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-[#2563EB] hover:bg-blue-100"
                       >
                         <ExternalLink className="h-3.5 w-3.5" />
-                        Navigate in Google Maps
+                        Google Maps
                       </a>
                     )
                   }
                 >
                   <Map
-                    heightClass="h-[420px]"
+                    heightClass="h-[58vh] min-h-[380px]"
                     center={
                       mapBuses.length > 0
                         ? [mapBuses[0].latitude, mapBuses[0].longitude]
@@ -1228,85 +1582,114 @@ export default function DriverDashboard() {
                     zoom={mapBuses.length > 0 ? 16 : 13}
                     autoFit={mapBuses.length === 0 && routeWaypoints.length > 0}
                     buses={mapBuses}
-                    stops={route?.orderedStops || []}
+                    stops={enrichedStops}
                     polylines={mapPolylines}
                     college={college}
                     showSchematicBadge={mapPolylines.length > 0}
                   />
                 </Card>
+              </div>
+            )}
 
-                <Card
-                  title={`Route Stops — Present & Hold Requests (${route?.orderedStops?.length || 0})`}
-                  subtitle="See how many students/faculty are waiting at each point and hold the bus if requested"
-                >
-                  {!route?.orderedStops?.length ? (
-                    <p className="text-xs text-slate-500">
-                      No stops configured on this bus&apos;s route yet.
-                    </p>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {route.orderedStops.map((stop, idx) => {
-                        const info = waitingByStop[stop.id] || {
-                          presentCount: 0,
-                          holdCount: 0,
-                          maxHoldUntil: 0,
-                        };
-                        const todayStop = dailyAttendanceSummary.today.byStop[stop.id] || {
-                          coming: 0,
-                          notComing: 0,
-                        };
-                        const tomorrowStop = dailyAttendanceSummary.tomorrow.byStop[
-                          stop.id
-                        ] || { coming: 0, notComing: 0 };
-                        const hasHoldRequest = info.holdCount > 0 && info.maxHoldUntil > now;
-                        const isCurrentlyHeldHere =
-                          isHolding && holdState?.stopId === stop.id;
+            {/* TAB 3: ROUTE STOPS + PRESENT + RED COMPLETED MARKS + HOLD */}
+            {activeTab === 'stops' && (
+              <Card
+                title={`Route Stops (${enrichedStops.length})`}
+                subtitle="Red = Completed / Crossed • Tap Stop & Hold if commuter asked to wait"
+              >
+                {!enrichedStops.length ? (
+                  <p className="text-xs text-slate-500">
+                    No stops configured on this bus&apos;s route yet.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {enrichedStops.map((stop, idx) => {
+                      const info = waitingByStop[stop.id] || {
+                        presentCount: 0,
+                        holdCount: 0,
+                        maxHoldUntil: 0,
+                      };
+                      const todayStop = dailyAttendanceSummary.today.byStop[stop.id] || {
+                        coming: 0,
+                        notComing: 0,
+                      };
+                      const tomorrowStop = dailyAttendanceSummary.tomorrow.byStop[
+                        stop.id
+                      ] || { coming: 0, notComing: 0 };
+                      const hasHoldRequest = info.holdCount > 0 && info.maxHoldUntil > now;
+                      const isCurrentlyHeldHere = isHolding && holdState?.stopId === stop.id;
+                      const isNextStop = nextStopInfo?.stop?.id === stop.id;
 
-                        return (
-                          <div
-                            key={stop.id}
-                            className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs ${
-                              isCurrentlyHeldHere
-                                ? 'border-amber-300 bg-amber-50'
-                                : hasHoldRequest
-                                ? 'border-red-200 bg-red-50/50'
-                                : 'border-slate-200 bg-white'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5">
-                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-[11px] font-bold text-white">
-                                {stop.order ?? idx + 1}
-                              </span>
-                              <div>
+                      return (
+                        <div
+                          key={stop.id}
+                          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-xs ${
+                            isCurrentlyHeldHere
+                              ? 'border-amber-300 bg-amber-50'
+                              : stop.isCompleted
+                              ? 'border-red-200 bg-red-50/40'
+                              : hasHoldRequest
+                              ? 'border-red-300 bg-red-50/60'
+                              : isNextStop
+                              ? 'border-blue-300 bg-blue-50/50'
+                              : 'border-slate-200 bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white ${
+                                stop.isCompleted
+                                  ? 'bg-[#DC2626]'
+                                  : isNextStop
+                                  ? 'bg-[#16A34A]'
+                                  : 'bg-[#2563EB]'
+                              }`}
+                            >
+                              {stop.isCompleted ? '✓' : stop.order ?? idx + 1}
+                            </span>
+                            <div>
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <p className="font-semibold text-[#0F172A]">{stop.name}</p>
-                                <p className="text-[11px] text-slate-400">
-                                  Pickup: {stop.scheduledTime || '—'} • Morning:{' '}
-                                  {todayStop.coming} • Tomorrow: {tomorrowStop.coming}
-                                </p>
+                                {stop.isCompleted && (
+                                  <span className="rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-bold text-[#DC2626]">
+                                    Crossed
+                                  </span>
+                                )}
+                                {isNextStop && !stop.isCompleted && (
+                                  <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-[#16A34A]">
+                                    Next Stop
+                                  </span>
+                                )}
                               </div>
+                              <p className="text-[11px] text-slate-500">
+                                Pickup: {stop.scheduledTime || '—'} • Morning: {todayStop.coming} •
+                                Tomorrow: {tomorrowStop.coming}
+                              </p>
                             </div>
+                          </div>
 
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span
-                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                  info.presentCount > 0
-                                    ? 'bg-emerald-50 text-[#16A34A]'
-                                    : 'bg-slate-100 text-slate-500'
-                                }`}
-                              >
-                                <Hand className="h-3 w-3" />
-                                {info.presentCount} Present
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                info.presentCount > 0
+                                  ? 'bg-emerald-50 text-[#16A34A]'
+                                  : 'bg-slate-100 text-slate-500'
+                              }`}
+                            >
+                              <Hand className="h-3 w-3" />
+                              {info.presentCount} Present
+                            </span>
+
+                            {hasHoldRequest && (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                                <Clock className="h-3 w-3" />
+                                Hold ({formatCountdown(info.maxHoldUntil - now)})
                               </span>
+                            )}
 
-                              {hasHoldRequest && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
-                                  <Clock className="h-3 w-3" />
-                                  Late Hold ({formatCountdown(info.maxHoldUntil - now)})
-                                </span>
-                              )}
-
-                              {isTripActive && (
-                                isCurrentlyHeldHere ? (
+                            {isTripActive && !stop.isCompleted && (
+                              <>
+                                {isCurrentlyHeldHere ? (
                                   <Button
                                     size="sm"
                                     variant="primary"
@@ -1330,32 +1713,193 @@ export default function DriverDashboard() {
                                     <PauseCircle className="h-3.5 w-3.5" />
                                     {hasHoldRequest ? 'Stop & Hold' : 'Stop Here'}
                                   </Button>
-                                )
-                              )}
-
-                              <MapPin className="hidden h-3.5 w-3.5 text-slate-300 sm:inline" />
-                            </div>
+                                )}
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => handleMarkStopCompleted(stop, idx)}
+                                  title="Mark stop crossed (Red)"
+                                  className="text-[#DC2626] hover:bg-red-50"
+                                >
+                                  Crossed
+                                </Button>
+                              </>
+                            )}
                           </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Card>
+            )}
+
+            {/* TAB 4: TEMPORARY DAILY CHAT WITH STUDENTS */}
+            {activeTab === 'chat' && (
+              <BusChatBox
+                busId={assignedBusId}
+                busNumber={bus?.busNumber}
+                currentUserId={user?.uid}
+                currentUserName={driverRecord?.name || profile?.name || 'Driver'}
+                currentUserRole="driver"
+                canClearChat
+                heightClass="h-[55vh] min-h-[280px]"
+              />
+            )}
+
+            {/* TAB 5: DRIVER PROFILE, SALARY, ROUTE PLAN & BACKGROUND SETTINGS */}
+            {activeTab === 'profile' && (
+              <div className="space-y-4">
+                <Card
+                  title="Driver Profile &amp; Salary"
+                  subtitle="Assigned vehicle, Driver ID credentials &amp; monthly pay"
+                >
+                  <div className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                      <p className="text-slate-500">Driver Name</p>
+                      <p className="mt-1 text-sm font-bold text-[#0F172A]">
+                        {driverRecord?.name || profile?.name || '—'}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                      <p className="text-slate-500">Driver ID / Login</p>
+                      <p className="mt-1 font-mono text-sm font-bold text-indigo-700">
+                        {driverRecord?.driverCode || profile?.driverCode || user?.email}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                      <p className="text-slate-500">Assigned Bus</p>
+                      <p className="mt-1 text-sm font-bold text-[#0F172A]">
+                        {bus.busNumber} ({bus.registrationNumber})
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3.5">
+                      <p className="text-slate-500">Monthly Salary</p>
+                      <div className="mt-1 flex items-center gap-2">
+                        <p className="text-sm font-bold text-[#0F172A]">
+                          {formatCurrencyINR(driverRecord?.salary || 0)}
+                        </p>
+                        <span
+                          className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            driverRecord?.salaryStatus === 'paid'
+                              ? 'bg-emerald-100 text-[#16A34A]'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {driverRecord?.salaryStatus === 'paid' ? 'Paid' : 'Pending'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </Card>
+
+                {plannedRoutes.length >= 2 && (
+                  <Card
+                    title={`Switch Planned Route (${plannedRoutes.length} Routes)`}
+                    subtitle="Select which route this bus is operating right now"
+                  >
+                    <div className="flex flex-wrap gap-2">
+                      {plannedRoutes.map((r) => {
+                        const isActiveRoute = r.id === bus.routeId;
+                        return (
+                          <Button
+                            key={r.id}
+                            size="sm"
+                            variant={isActiveRoute ? 'primary' : 'secondary'}
+                            loading={switchingRoute}
+                            onClick={() => handleSwitchPlannedRoute(r.id)}
+                          >
+                            <Repeat className="h-3.5 w-3.5" />
+                            {r.name}
+                          </Button>
                         );
                       })}
                     </div>
-                  )}
-                </Card>
+                  </Card>
+                )}
 
-                <BusChatBox
-                  busId={assignedBusId}
-                  busNumber={bus?.busNumber}
-                  currentUserId={user?.uid}
-                  currentUserName={driverRecord?.name || profile?.name || 'Driver'}
-                  currentUserRole="driver"
-                  canClearChat
-                  heightClass="h-64"
-                />
+                <Card
+                  title="Background Run &amp; Music Playback Mode"
+                  subtitle="Run GPS &amp; receive Next Stop + Wait Request alerts while listening to music"
+                >
+                  <div className="space-y-3 text-xs text-slate-600">
+                    <p>
+                      1. Turn ON mobile internet &amp; <strong>Device GPS</strong>, tap{' '}
+                      <strong>Start Trip Automatically</strong> in the Trip tab, and enable notifications below.
+                    </p>
+                    <p>
+                      2. Catch Bus uses non-audio system notifications so you can minimize the browser and play Spotify / YouTube Music or open Maps without audio pausing.
+                    </p>
+                    <p>
+                      3. Tip on Android: open browser menu → <strong>Add to Home screen / Install App</strong> and set Battery usage to <strong>Unrestricted</strong> so background GPS stays active.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-3 pt-1">
+                      <Button
+                        size="sm"
+                        variant={notifPerm === 'granted' ? 'secondary' : 'primary'}
+                        onClick={handleEnableNotifications}
+                      >
+                        <BellRing className="h-3.5 w-3.5" />
+                        {notifPerm === 'granted'
+                          ? 'Background Notifications Enabled'
+                          : 'Allow Background Notifications'}
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={logout}
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        Sign Out
+                      </Button>
+                    </div>
+                  </div>
+                </Card>
               </div>
-            </div>
+            )}
           </>
         )}
-      </div>
+      </main>
+
+      {/* Mobile-First Bottom Navigation Bar */}
+      {assignedBusId && bus && (
+        <nav
+          aria-label="Driver Navigation"
+          className="fixed right-0 bottom-0 left-0 z-40 border-t border-slate-200 bg-white/95 backdrop-blur-xs sm:hidden"
+        >
+          <div className="mx-auto grid max-w-xl grid-cols-5">
+            {DRIVER_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-semibold transition-colors ${
+                    isActive
+                      ? 'text-[#2563EB]'
+                      : 'text-slate-500 hover:text-[#0F172A]'
+                  }`}
+                >
+                  <span className="relative">
+                    <Icon className="h-5 w-5" />
+                    {tab.id === 'stops' && activeHoldRequests.length > 0 && (
+                      <span className="absolute -top-1.5 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#DC2626] px-1 text-[9px] font-bold text-white">
+                        {activeHoldRequests.length}
+                      </span>
+                    )}
+                  </span>
+                  <span>{tab.label}</span>
+                  {isActive && (
+                    <span className="absolute top-0 h-0.5 w-10 rounded-full bg-[#2563EB]" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

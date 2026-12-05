@@ -56,6 +56,32 @@ export function subscribeRouteById(routeId, callback, onError) {
   );
 }
 
+export function subscribeAllRoutesForDriver(callback, onError) {
+  const database = ensureDb();
+  return onValue(
+    ref(database, 'routes'),
+    (snapshot) => {
+      const val = snapshot.val() || {};
+      const list = Object.entries(val).map(([id, route]) => ({
+        id,
+        ...route,
+        orderedStops: normalizeStops(route.stops),
+      }));
+      list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+      callback(list);
+    },
+    onError
+  );
+}
+
+export async function switchDriverActiveRoute(busId, routeId) {
+  const database = ensureDb();
+  if (!busId || !routeId) throw new Error('Bus ID and Route ID are required.');
+  await update(ref(database), {
+    [`buses/${busId}/routeId`]: routeId,
+  });
+}
+
 export function subscribeLiveBusById(busId, callback, onError) {
   const database = ensureDb();
   return onValue(
@@ -149,6 +175,7 @@ export async function startBusTrip({
       heading: 0,
       accuracy: trackingMode === TRACKING_MODE.SIMULATION ? 10 : 25,
       currentStopIndex: 0,
+      completedStopIds: null,
       tripId,
       status: TRIP_STATUS.ON_ROUTE,
       lastUpdated: serverTimestamp(),

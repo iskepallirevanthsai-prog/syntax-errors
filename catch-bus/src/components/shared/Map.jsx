@@ -80,14 +80,20 @@ function createBusIcon(busNumber, freshness = 'live', tripStatus = '', heading =
   });
 }
 
-function createStopIcon(order, isHighlighted = false) {
-  const bg = isHighlighted ? '#0F172A' : '#2563EB';
+function createStopIcon(order, isHighlighted = false, isCompleted = false) {
+  const bg = isCompleted ? '#DC2626' : isHighlighted ? '#0F172A' : '#2563EB';
+  const ring = isCompleted
+    ? 'border:2px solid #FEE2E2;box-shadow:0 0 0 3px rgba(220,38,38,0.28);'
+    : 'border:2px solid #fff;box-shadow:0 3px 8px rgba(15,23,42,0.3);';
+  const cornerCheck = isCompleted
+    ? `<span style="position:absolute;top:-5px;right:-5px;width:13px;height:13px;border-radius:9999px;background:#991B1B;color:#fff;font-size:8px;font-weight:900;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff;">✓</span>`
+    : '';
   return L.divIcon({
     className: 'catch-bus-stop-marker',
-    html: `<div style="display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:9999px;background:${bg};color:#fff;font-size:11px;font-weight:700;border:2px solid #fff;box-shadow:0 3px 8px rgba(15,23,42,0.3);">${order}</div>`,
-    iconSize: [26, 26],
-    iconAnchor: [13, 13],
-    popupAnchor: [0, -13],
+    html: `<div style="position:relative;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:9999px;background:${bg};color:#fff;font-size:11px;font-weight:700;${ring}">${order}${cornerCheck}</div>`,
+    iconSize: [28, 28],
+    iconAnchor: [14, 14],
+    popupAnchor: [0, -14],
   });
 }
 
@@ -322,13 +328,22 @@ export default function Map({
             <Marker
               key={stop.id || idx}
               position={[Number(stop.latitude), Number(stop.longitude)]}
-              icon={createStopIcon(stop.order ?? idx + 1, stop.isHighlighted)}
+              icon={createStopIcon(
+                stop.order ?? idx + 1,
+                stop.isHighlighted,
+                Boolean(stop.isCompleted)
+              )}
             >
               <Popup>
                 <div className="text-xs">
                   <p className="font-semibold text-[#0F172A]">
                     Stop #{stop.order ?? idx + 1}: {stop.name}
                   </p>
+                  {stop.isCompleted && (
+                    <p className="mt-0.5 font-semibold text-[#DC2626]">
+                      Status: Crossed / Completed
+                    </p>
+                  )}
                   {stop.scheduledTime && (
                     <p className="mt-0.5 text-slate-600">
                       Pickup: {stop.scheduledTime}

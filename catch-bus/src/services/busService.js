@@ -7,6 +7,20 @@ function ensureDb() {
   return db;
 }
 
+export function normalizeRouteIds(primaryRouteId, rawRouteIds = []) {
+  const list = Array.isArray(rawRouteIds)
+    ? rawRouteIds
+    : rawRouteIds && typeof rawRouteIds === 'object'
+    ? Object.values(rawRouteIds)
+    : [];
+  const set = new Set();
+  if (primaryRouteId) set.add(primaryRouteId);
+  list.forEach((id) => {
+    if (typeof id === 'string' && id.trim()) set.add(id.trim());
+  });
+  return Array.from(set);
+}
+
 export function subscribeBuses(callback, onError) {
   const database = ensureDb();
   const busesRef = ref(database, 'buses');
@@ -14,7 +28,11 @@ export function subscribeBuses(callback, onError) {
     busesRef,
     (snapshot) => {
       const val = snapshot.val() || {};
-      const list = Object.entries(val).map(([id, bus]) => ({ id, ...bus }));
+      const list = Object.entries(val).map(([id, bus]) => ({
+        id,
+        ...bus,
+        routeIds: normalizeRouteIds(bus.routeId, bus.routeIds),
+      }));
       list.sort((a, b) => String(a.busNumber || '').localeCompare(String(b.busNumber || '')));
       callback(list);
     },
@@ -71,6 +89,7 @@ export async function createBus(busData, allBuses = []) {
       registrationNumber: cleanReg,
       driverId,
       routeId,
+      routeIds: normalizeRouteIds(routeId, busData.routeIds),
       capacity: Number(busData.capacity) || 40,
       status,
       departureTime: busData.departureTime || '07:30',
@@ -110,6 +129,7 @@ export async function updateBus(busId, busData, existingBus, allBuses = []) {
     [`buses/${busId}/registrationNumber`]: cleanReg,
     [`buses/${busId}/driverId`]: nextDriverId,
     [`buses/${busId}/routeId`]: busData.routeId || null,
+    [`buses/${busId}/routeIds`]: normalizeRouteIds(busData.routeId || null, busData.routeIds),
     [`buses/${busId}/capacity`]: Number(busData.capacity) || 40,
     [`buses/${busId}/status`]: nextStatus,
     [`buses/${busId}/departureTime`]: busData.departureTime || '07:30',
@@ -123,6 +143,16 @@ export async function updateBus(busId, busData, existingBus, allBuses = []) {
   }
 
   await update(ref(database), updates);
+}
+
+export async function switchBusActiveRoute(busId, nextRouteId, existingRouteIds = []) {
+  const database = ensureDb();
+  if (!busId) throw new Error('Bus ID is required.');
+  const routeIds = normalizeRouteIds(nextRouteId || null, existingRouteIds);
+  await update(ref(database), {
+    [`buses/${busId}/routeId`]: nextRouteId || null,
+    [`buses/${busId}/routeIds`]: routeIds,
+  });
 }
 
 export async function deactivateBus(bus) {

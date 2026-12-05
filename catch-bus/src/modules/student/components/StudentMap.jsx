@@ -56,11 +56,22 @@ export default function StudentMap({
   }, [shareMyGps]);
 
   const stops = useMemo(() => {
-    return (route?.orderedStops || []).map((s) => ({
+    const ordered = route?.orderedStops || [];
+    const currentIdx = Number(liveBus?.currentStopIndex ?? -1);
+    const active =
+      liveBus &&
+      (liveBus.status === TRIP_STATUS.ON_ROUTE ||
+        liveBus.status === TRIP_STATUS.DELAYED ||
+        liveBus.status === TRIP_STATUS.BREAKDOWN);
+
+    return ordered.map((s, idx) => ({
       ...s,
       isHighlighted: assignedStop ? s.id === assignedStop.id : false,
+      isCompleted: Boolean(
+        liveBus?.completedStopIds?.[s.id] || (active && idx < currentIdx)
+      ),
     }));
-  }, [route?.orderedStops, assignedStop]);
+  }, [route?.orderedStops, assignedStop, liveBus]);
 
   const roadWaypoints = useMemo(() => {
     if (stops.length === 0) return [];

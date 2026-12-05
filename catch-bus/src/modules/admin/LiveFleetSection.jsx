@@ -172,7 +172,13 @@ export default function LiveFleetSection({
           zoom={selectedEntry?.live ? 16 : 13}
           autoFit={!selectedEntry && mapBuses.length > 0}
           buses={mapBuses}
-          stops={selectedEntry?.route?.orderedStops || []}
+          stops={(selectedEntry?.route?.orderedStops || []).map((s, idx) => ({
+            ...s,
+            isCompleted: Boolean(
+              selectedEntry?.live?.completedStopIds?.[s.id] ||
+                (selectedEntry?.live && idx < Number(selectedEntry.live.currentStopIndex ?? -1))
+            ),
+          }))}
           polylines={selectedRoutePolylines}
           college={collegeSettings}
           showSchematicBadge={selectedRoutePolylines.length > 0}

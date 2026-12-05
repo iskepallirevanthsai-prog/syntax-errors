@@ -104,6 +104,7 @@ buses/{busId}
   registrationNumber: string
   driverId: string | null
   routeId: string | null
+  routeIds?: string[]          // Multi-route coverage plan when bus alternates between 2+ routes
   capacity: number
   status: "active" | "inactive" | "maintenance"
   departureTime: string        // "HH:mm" e.g. "07:30"
@@ -129,6 +130,7 @@ liveBuses/{busId}
   heading: number              // 0–359 degrees
   accuracy: number             // meters
   currentStopIndex: number     // 0-based index into ordered stops
+  completedStopIds?: Record<string, boolean>
   tripId: string | null
   status: TripStatus           // NOT_STARTED | ON_ROUTE | DELAYED | BREAKDOWN | COMPLETED | CANCELLED
   lastUpdated: number          // Unix ms (serverTimestamp())

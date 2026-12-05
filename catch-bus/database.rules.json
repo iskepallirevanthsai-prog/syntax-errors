@@ -42,7 +42,10 @@
       ".read": "auth != null && (auth.token.email_verified === true || (root.child('users').child(auth.uid).child('role').val() === 'driver' && root.child('users').child(auth.uid).child('authType').val() === 'driver_id')) && root.child('users').child(auth.uid).child('status').val() === 'active'",
       "$busId": {
         ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
-        ".validate": "newData.hasChildren(['busNumber', 'registrationNumber', 'capacity', 'status'])"
+        ".validate": "newData.hasChildren(['busNumber', 'registrationNumber', 'capacity', 'status'])",
+        "routeId": {
+          ".write": "auth != null && root.child('users').child(auth.uid).child('status').val() === 'active' && ((auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin') || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid)) && (!newData.exists() || root.child('routes').child(newData.val()).exists())"
+        }
       }
     },
 

@@ -12,7 +12,9 @@ import {
   createBus,
   deactivateBus,
   deleteBus,
+  normalizeRouteIds,
   reactivateBus,
+  switchBusActiveRoute,
   updateBus,
 } from '../../services/busService';
 import { BUS_STATUS, USER_STATUS } from '../../utils/constants';
@@ -23,6 +25,7 @@ const INITIAL_FORM = {
   registrationNumber: '',
   driverId: '',
   routeId: '',
+  routeIds: [],
   capacity: 40,
   status: BUS_STATUS.ACTIVE,
   departureTime: '07:30',
@@ -93,11 +96,37 @@ export default function BusManagementSection({
       registrationNumber: bus.registrationNumber || '',
       driverId: bus.driverId || '',
       routeId: bus.routeId || '',
+      routeIds: normalizeRouteIds(bus.routeId, bus.routeIds),
       capacity: bus.capacity || 40,
       status: bus.status || BUS_STATUS.ACTIVE,
       departureTime: bus.departureTime || '07:30',
     });
     setModalOpen(true);
+  };
+
+  const togglePlannedRoute = (rId) => {
+    setForm((prev) => {
+      const current = new Set(normalizeRouteIds(prev.routeId, prev.routeIds));
+      if (current.has(rId)) {
+        if (rId === prev.routeId) {
+          toast.error('Primary active route cannot be unchecked. Change active route first.');
+          return prev;
+        }
+        current.delete(rId);
+      } else {
+        current.add(rId);
+      }
+      return { ...prev, routeIds: Array.from(current) };
+    });
+  };
+
+  const handleQuickSwitchRoute = async (bus, nextRouteId) => {
+    try {
+      await switchBusActiveRoute(bus.id, nextRouteId, bus.routeIds);
+      toast.success(`Bus ${bus.busNumber} switched to "${routeMap[nextRouteId]?.name || 'Unassigned'}".`);
+    } catch (err) {
+      toast.error(err?.message || 'Unable to switch active route.');
+    }
   };
 
   const handleSave = async (e) => {
@@ -108,6 +137,7 @@ export default function BusManagementSection({
         ...form,
         driverId: form.driverId || null,
         routeId: form.routeId || null,
+        routeIds: normalizeRouteIds(form.routeId || null, form.routeIds),
       };
       if (editingBus) {
         await updateBus(editingBus.id, payload, editingBus, buses);
@@ -231,12 +261,42 @@ export default function BusManagementSection({
                         )}
                       </td>
                       <td className="px-5 py-3.5">
-                        <p className="font-medium text-[#0F172A]">
-                          {route?.name || 'No route assigned'}
-                        </p>
-                        <p className="text-[11px] text-slate-500">
-                          Departs: {bus.departureTime || '—'}
-                        </p>
+                        {(() => {
+                          const planned = normalizeRouteIds(bus.routeId, bus.routeIds)
+                            .map((rId) => routeMap[rId])
+                            .filter(Boolean);
+                          if (planned.length >= 2) {
+                            return (
+                              <div className="space-y-1">
+                                <select
+                                  value={bus.routeId || ''}
+                                  onChange={(e) => handleQuickSwitchRoute(bus, e.target.value)}
+                                  className="h-7 max-w-[180px] rounded-md border border-blue-200 bg-blue-50/70 px-1.5 text-[11px] font-semibold text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
+                                  title="Switch active route for this bus"
+                                >
+                                  {planned.map((r) => (
+                                    <option key={r.id} value={r.id}>
+                                      Active: {r.name}
+                                    </option>
+                                  ))}
+                                </select>
+                                <p className="text-[10px] font-medium text-[#2563EB]">
+                                  Multi-route plan ({planned.length} routes) • {bus.departureTime || '—'}
+                                </p>
+                              </div>
+                            );
+                          }
+                          return (
+                            <>
+                              <p className="font-medium text-[#0F172A]">
+                                {route?.name || 'No route assigned'}
+                              </p>
+                              <p className="text-[11px] text-slate-500">
+                                Departs: {bus.departureTime || '—'}
+                              </p>
+                            </>
+                          );
+                        })()}
                       </td>
                       <td className="px-5 py-3.5">
                         <button
@@ -374,11 +434,18 @@ export default function BusManagementSection({
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Assign Route
+                Primary / Active Route
               </label>
               <select
                 value={form.routeId}
-                onChange={(e) => setForm((p) => ({ ...p, routeId: e.target.value }))}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setForm((p) => ({
+                    ...p,
+                    routeId: nextId,
+                    routeIds: normalizeRouteIds(nextId || null, p.routeIds),
+                  }));
+                }}
                 className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#2563EB] focus:outline-none"
               >
                 <option value="">Unassigned</option>
@@ -390,6 +457,46 @@ export default function BusManagementSection({
                     </option>
                   ))}
               </select>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+            <p className="text-xs font-semibold text-[#0F172A]">
+              Multi-Route Plan (Assign 2+ Routes if this bus switches routes)
+            </p>
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              Select all routes this bus may cover so Admin or Driver can switch cleanly when the route changes.
+            </p>
+            <div className="mt-2 grid max-h-32 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
+              {routes
+                .filter((r) => r.status !== 'inactive' || form.routeIds.includes(r.id))
+                .map((r) => {
+                  const checked = normalizeRouteIds(form.routeId, form.routeIds).includes(r.id);
+                  const isPrimary = form.routeId === r.id;
+                  return (
+                    <label
+                      key={r.id}
+                      className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${
+                        checked
+                          ? 'border-blue-300 bg-white font-semibold text-[#0F172A]'
+                          : 'border-slate-200 bg-white/60 text-slate-600'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => togglePlannedRoute(r.id)}
+                        className="h-3.5 w-3.5 rounded border-slate-300 text-[#2563EB]"
+                      />
+                      <span className="truncate">{r.name}</span>
+                      {isPrimary && (
+                        <span className="ml-auto rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-[#2563EB]">
+                          Active
+                        </span>
+                      )}
+                    </label>
+                  );
+                })}
             </div>
           </div>
 
