@@ -169,6 +169,7 @@ export default function FeePaymentModal({
   const [method, setMethod] = useState('UPI');
   const [paymentDetail, setPaymentDetail] = useState('');
   const [failureReason, setFailureReason] = useState('Bank server timeout / UPI declined');
+  const [showFailureTest, setShowFailureTest] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [generatedReceipt, setGeneratedReceipt] = useState(initialReceipt);
 
@@ -177,6 +178,7 @@ export default function FeePaymentModal({
       setGeneratedReceipt(initialReceipt);
       setAmount(pendingAmount || 0);
       setPaymentDetail('');
+      setShowFailureTest(false);
     }
   }, [isOpen, initialReceipt, pendingAmount]);
 
@@ -368,38 +370,63 @@ export default function FeePaymentModal({
                 </span>
               </div>
 
-              <div className="space-y-2 border-t border-slate-100 pt-3">
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="lg"
-                  loading={processing}
-                  onClick={() => handlePay(false)}
-                  className="w-full"
-                >
-                  <Receipt className="h-4 w-4" />
-                  Pay {formatCurrencyINR(amount)} &amp; Generate Receipt
-                </Button>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <input
-                    type="text"
-                    value={failureReason}
-                    onChange={(e) => setFailureReason(e.target.value)}
-                    placeholder="Test failure reason..."
-                    className="h-8 flex-1 rounded-lg border border-slate-200 px-2 text-[11px] text-slate-600 focus:border-red-400 focus:outline-none"
-                  />
+              <div className="space-y-3 border-t border-slate-100 pt-3">
+                <div className="flex gap-2">
                   <Button
                     type="button"
-                    size="sm"
-                    variant="danger"
-                    loading={processing}
-                    onClick={() => handlePay(true)}
+                    variant="secondary"
+                    size="lg"
+                    onClick={onClose}
+                    disabled={processing}
                   >
-                    <XCircle className="h-3.5 w-3.5" />
-                    Simulate Failed Txn
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="lg"
+                    loading={processing}
+                    onClick={() => handlePay(false)}
+                    className="flex-1"
+                  >
+                    <Receipt className="h-4 w-4" />
+                    Pay {formatCurrencyINR(amount)} Now
                   </Button>
                 </div>
+
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowFailureTest((v) => !v)}
+                    className="text-[11px] font-medium text-slate-400 underline hover:text-slate-600"
+                  >
+                    {showFailureTest
+                      ? 'Hide failure test tool'
+                      : 'Need to test a Failed Transaction receipt?'}
+                  </button>
+                </div>
+
+                {showFailureTest && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50/60 p-2.5">
+                    <input
+                      type="text"
+                      value={failureReason}
+                      onChange={(e) => setFailureReason(e.target.value)}
+                      placeholder="Failure reason..."
+                      className="h-8 flex-1 rounded-lg border border-slate-200 bg-white px-2 text-[11px] text-slate-600 focus:border-red-400 focus:outline-none"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="danger"
+                      loading={processing}
+                      onClick={() => handlePay(true)}
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      Test Failed Receipt
+                    </Button>
+                  </div>
+                )}
               </div>
             </>
           )}

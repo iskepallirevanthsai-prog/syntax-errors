@@ -135,7 +135,16 @@ export async function processStudentFeePayment({
     updates[`students/${uid}/creditAmount`] = creditAfter > 0 ? creditAfter : null;
   }
 
-  await update(ref(database), updates);
+  try {
+    await update(ref(database), updates);
+  } catch (err) {
+    if (String(err?.message || '').toLowerCase().includes('permission')) {
+      throw new Error(
+        'Database permission denied for fee payment. Publish the latest database.rules.json in Firebase Console → Realtime Database → Rules.'
+      );
+    }
+    throw err;
+  }
   return receipt;
 }
 
