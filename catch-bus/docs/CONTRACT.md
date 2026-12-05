@@ -97,6 +97,11 @@ students/{uid}
   annualFee?: number
   paidAmount?: number                // Admin-writeable only (enforced in RTDB rules)
   feeStatus?: "paid" | "partial" | "pending"
+  busJoinedDate?: string             // "YYYY-MM-DD"
+  busStoppedDate?: string | null     // "YYYY-MM-DD" when stopped/paused
+  busResumeDate?: string | null      // "YYYY-MM-DD" when restarting
+  busServiceState?: "ACTIVE" | "PAUSED" | "STOPPED"
+  busLifecycleLog?: Record<string, { action: "JOINED" | "STOPPED" | "RESUMED", date: string, resumeDate?: string | null, note?: string | null, updatedAt: number }>
   status: "active" | "inactive"
 
 buses/{busId}

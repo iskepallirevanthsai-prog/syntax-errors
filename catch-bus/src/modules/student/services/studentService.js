@@ -1,4 +1,4 @@
-import { get, onValue, ref, remove, serverTimestamp, set, update } from 'firebase/database';
+import { get, onValue, push, ref, remove, serverTimestamp, set, update } from 'firebase/database';
 import { db } from '../../../config/firebase';
 import {
   BUS_STATUS,
@@ -10,6 +10,7 @@ import {
 import {
   computeProRataAnnualFee,
   estimateMonthsSince,
+  getLocalDateKey,
   normalizeStops,
 } from '../../../utils/formatters';
 
@@ -188,6 +189,7 @@ export async function saveStudentSelection({
     }
   }
 
+  const todayStr = getLocalDateKey(0);
   const updates = {
     [`students/${uid}/name`]: cleanName,
     [`students/${uid}/rollNumber`]: cleanRoll,
@@ -199,11 +201,23 @@ export async function saveStudentSelection({
     [`students/${uid}/feeAdjustmentNote`]: adjustmentNote,
     [`students/${uid}/stopAssignedAt`]:
       isStopChanged || !prevRecord?.stopAssignedAt ? Date.now() : prevRecord.stopAssignedAt,
+    [`students/${uid}/busJoinedDate`]: prevRecord?.busJoinedDate || todayStr,
+    [`students/${uid}/busServiceState`]: prevRecord?.busServiceState || 'ACTIVE',
     [`students/${uid}/status`]: existingStatus || USER_STATUS.ACTIVE,
     [`users/${uid}/name`]: cleanName,
   };
 
   await update(ref(database), updates);
+
+  if (!prevRecord?.busJoinedDate) {
+    const logRef = push(ref(database, `students/${uid}/busLifecycleLog`));
+    await set(logRef, {
+      action: 'JOINED',
+      date: todayStr,
+      note: `Joined Bus ${targetBus.busNumber} (${validStop.name})`,
+      updatedAt: Date.now(),
+    }).catch(() => {});
+  }
 }
 
 export async function updateMyWaitingStatus({
@@ -274,5 +288,95 @@ export async function setMyDailyAttendance({ busId, dateKey, uid, stopId, status
     status: status === 'NOT_COMING' ? 'NOT_COMING' : 'COMING',
     updatedAt: serverTimestamp(),
   });
+}
+
+/**
+ * Subscribe to the signed-in student's daily attendance across a list of date keys (`YYYY-MM-DD`).
+ */
+export function subscribeMyRecentDailyAttendance(busId, uid, dateKeys = [], callback, onError) {
+  const database = ensureDb();
+  if (!busId || !uid || dateKeys.length === 0) {
+    callback({});
+    return () => {};
+  }
+  const map = {};
+  const unsubs = dateKeys.map((dk) =>
+    onValue(
+      ref(database, `dailyAttendance/${busId}/${dk}/${uid}`),
+      (snapshot) => {
+        map[dk] = snapshot.exists() ? snapshot.val() : null;
+        callback({ ...map });
+      },
+      onError
+    )
+  );
+  return () => {
+    unsubs.forEach((u) => typeof u === 'function' && u());
+  };
+}
+
+/**
+ * Update a student's bus membership lifecycle dates:
+ * - action: 'STOPPED' (stopped taking bus on `date`, optional `resumeDate`)
+ * - action: 'RESUMED' (start/resume taking bus on `date`)
+ */
+export async function updateStudentBusLifecycleDates({
+  uid,
+  busId = null,
+  stopId = null,
+  action, // 'STOPPED' | 'RESUMED'
+  date,
+  resumeDate = null,
+  note = '',
+}) {
+  const database = ensureDb();
+  if (!uid) throw new Error('Student UID is required.');
+  if (!date) throw new Error('Select a valid date.');
+
+  const todayStr = getLocalDateKey(0);
+  const tomorrowStr = getLocalDateKey(1);
+  const logRef = push(ref(database, `students/${uid}/busLifecycleLog`));
+
+  const updates = {};
+  if (action === 'STOPPED') {
+    const cleanResume = resumeDate && String(resumeDate).trim() ? String(resumeDate).trim() : null;
+    updates[`students/${uid}/busStoppedDate`] = date;
+    updates[`students/${uid}/busResumeDate`] = cleanResume;
+    updates[`students/${uid}/busServiceState`] = cleanResume ? 'PAUSED' : 'STOPPED';
+    updates[`students/${uid}/busLifecycleLog/${logRef.key}`] = {
+      action: 'STOPPED',
+      date,
+      resumeDate: cleanResume,
+      note: String(note || '').trim() || null,
+      updatedAt: Date.now(),
+    };
+
+    if (busId && stopId && (date === todayStr || date === tomorrowStr)) {
+      updates[`dailyAttendance/${busId}/${date}/${uid}`] = {
+        stopId,
+        status: 'NOT_COMING',
+        updatedAt: serverTimestamp(),
+      };
+    }
+  } else {
+    updates[`students/${uid}/busResumeDate`] = date;
+    updates[`students/${uid}/busServiceState`] = date <= todayStr ? 'ACTIVE' : 'PAUSED';
+    updates[`students/${uid}/busLifecycleLog/${logRef.key}`] = {
+      action: 'RESUMED',
+      date,
+      note: String(note || '').trim() || null,
+      updatedAt: Date.now(),
+    };
+
+    if (busId && stopId && (date === todayStr || date === tomorrowStr)) {
+      updates[`dailyAttendance/${busId}/${date}/${uid}`] = {
+        stopId,
+        status: 'COMING',
+        updatedAt: serverTimestamp(),
+      };
+    }
+  }
+
+  await update(ref(database), updates);
 }
 

@@ -321,6 +321,7 @@ export default function StudentDashboard() {
               stopId={assignedStop?.id}
               stopName={assignedStop?.name}
               liveBus={liveBus}
+              studentRecord={studentRecord}
             />
 
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">

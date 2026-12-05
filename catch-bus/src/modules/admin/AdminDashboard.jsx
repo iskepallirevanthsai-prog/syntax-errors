@@ -22,6 +22,7 @@ export default function AdminDashboard() {
     students,
     liveBuses,
     trips,
+    dailyAttendance,
     notifications,
     collegeSettings,
     feeSettings,
@@ -111,6 +112,7 @@ export default function AdminDashboard() {
           routes={routes}
           stopRequests={stopRequests}
           feePayments={feePayments}
+          dailyAttendance={dailyAttendance}
           collegeSettings={collegeSettings}
           feeSettings={feeSettings}
         />

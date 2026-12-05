@@ -1,6 +1,7 @@
 import { onValue, ref, update } from 'firebase/database';
 import { db } from '../config/firebase';
 import { USER_STATUS } from '../utils/constants';
+import { getLocalDateKey } from '../utils/formatters';
 
 function ensureDb() {
   if (!db) throw new Error('Firebase Realtime Database is not configured.');
@@ -51,6 +52,13 @@ export async function updateStudentAssignment(uid, data) {
       data.stopChanged || !data.existingStopAssignedAt
         ? Date.now()
         : data.existingStopAssignedAt,
+    [`students/${uid}/busJoinedDate`]:
+      data.busJoinedDate ||
+      (data.busId ? getLocalDateKey(0) : null),
+    [`students/${uid}/busStoppedDate`]: data.busStoppedDate || null,
+    [`students/${uid}/busResumeDate`]: data.busResumeDate || null,
+    [`students/${uid}/busServiceState`]:
+      data.busServiceState || (data.busStoppedDate ? 'STOPPED' : 'ACTIVE'),
     [`students/${uid}/status`]: nextStatus,
     [`users/${uid}/name`]: data.name.trim(),
     [`users/${uid}/status`]: nextStatus,

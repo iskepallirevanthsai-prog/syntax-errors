@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
+  CalendarClock,
   CheckCircle2,
   Clock,
   Hand,
   PauseCircle,
+  Play,
+  Square,
   Sun,
   Trash2,
   XCircle,
@@ -20,9 +23,10 @@ import {
 import {
   deleteMyWaitingStatus,
   setMyDailyAttendance,
-  subscribeMyDailyAttendance,
+  subscribeMyRecentDailyAttendance,
   subscribeMyWaitingStatus,
   updateMyWaitingStatus,
+  updateStudentBusLifecycleDates,
 } from '../services/studentService';
 
 function formatCountdown(ms) {
@@ -38,6 +42,7 @@ export default function WaitingStatus({
   stopId,
   stopName,
   liveBus,
+  studentRecord = null,
 }) {
   const [record, setRecord] = useState(null);
   const [updating, setUpdating] = useState(false);
@@ -46,9 +51,27 @@ export default function WaitingStatus({
 
   const todayKey = getLocalDateKey(0);
   const tomorrowKey = getLocalDateKey(1);
-  const [todayIntent, setTodayIntent] = useState(null);
-  const [tomorrowIntent, setTomorrowIntent] = useState(null);
+  const recentDateKeys = useMemo(
+    () => [-4, -3, -2, -1, 0, 1, 2].map((offset) => getLocalDateKey(offset)),
+    [todayKey]
+  );
+
+  const [attendanceMap, setAttendanceMap] = useState({});
+  const [customAttendanceDate, setCustomAttendanceDate] = useState(todayKey);
   const [savingIntentKey, setSavingIntentKey] = useState('');
+
+  // Bus lifecycle dates state (Stop & Restart)
+  const [stopDateInput, setStopDateInput] = useState(
+    studentRecord?.busStoppedDate || todayKey
+  );
+  const [resumeDateInput, setResumeDateInput] = useState(
+    studentRecord?.busResumeDate || tomorrowKey
+  );
+  const [lifecycleNote, setLifecycleNote] = useState('');
+  const [savingLifecycle, setSavingLifecycle] = useState(false);
+
+  const todayIntent = attendanceMap[todayKey] || null;
+  const tomorrowIntent = attendanceMap[tomorrowKey] || null;
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000);
@@ -56,10 +79,18 @@ export default function WaitingStatus({
   }, []);
 
   useEffect(() => {
+    if (studentRecord?.busStoppedDate) {
+      setStopDateInput(studentRecord.busStoppedDate);
+    }
+    if (studentRecord?.busResumeDate) {
+      setResumeDateInput(studentRecord.busResumeDate);
+    }
+  }, [studentRecord?.busStoppedDate, studentRecord?.busResumeDate]);
+
+  useEffect(() => {
     if (!uid || !busId) {
       setRecord(null);
-      setTodayIntent(null);
-      setTomorrowIntent(null);
+      setAttendanceMap({});
       return;
     }
     const unsubWaiting = subscribeMyWaitingStatus(
@@ -68,27 +99,20 @@ export default function WaitingStatus({
       (data) => setRecord(data),
       (err) => console.error('[WaitingStatus Error]', err)
     );
-    const unsubToday = subscribeMyDailyAttendance(
+    const allKeys = Array.from(new Set([...recentDateKeys, customAttendanceDate].filter(Boolean)));
+    const unsubRecent = subscribeMyRecentDailyAttendance(
       busId,
-      todayKey,
       uid,
-      setTodayIntent,
-      (err) => console.error('[TodayAttendance Error]', err)
-    );
-    const unsubTomorrow = subscribeMyDailyAttendance(
-      busId,
-      tomorrowKey,
-      uid,
-      setTomorrowIntent,
-      (err) => console.error('[TomorrowAttendance Error]', err)
+      allKeys,
+      setAttendanceMap,
+      (err) => console.warn('[DailyAttendance Error]', err)
     );
 
     return () => {
       unsubWaiting();
-      unsubToday();
-      unsubTomorrow();
+      unsubRecent();
     };
-  }, [uid, busId, todayKey, tomorrowKey]);
+  }, [uid, busId, recentDateKeys, customAttendanceDate]);
 
   const currentTripId = liveBus?.tripId || null;
   const isTripFinished =
@@ -172,6 +196,67 @@ export default function WaitingStatus({
       setSavingIntentKey('');
     }
   };
+
+  const handleStopBusDates = async () => {
+    if (!stopDateInput) {
+      toast.error('Select the date you want to stop taking the bus.');
+      return;
+    }
+    setSavingLifecycle(true);
+    try {
+      await updateStudentBusLifecycleDates({
+        uid,
+        busId,
+        stopId,
+        action: 'STOPPED',
+        date: stopDateInput,
+        resumeDate: resumeDateInput || null,
+        note: lifecycleNote,
+      });
+      toast.success(
+        resumeDateInput
+          ? `Bus paused from ${stopDateInput} until ${resumeDateInput}.`
+          : `Bus marked stopped from ${stopDateInput}.`
+      );
+      setLifecycleNote('');
+    } catch (err) {
+      toast.error(err?.message || 'Unable to save stop date.');
+    } finally {
+      setSavingLifecycle(false);
+    }
+  };
+
+  const handleRestartBusDate = async () => {
+    if (!resumeDateInput) {
+      toast.error('Select the date you want to start taking the bus again.');
+      return;
+    }
+    setSavingLifecycle(true);
+    try {
+      await updateStudentBusLifecycleDates({
+        uid,
+        busId,
+        stopId,
+        action: 'RESUMED',
+        date: resumeDateInput,
+        note: lifecycleNote,
+      });
+      toast.success(`Bus restart date set to ${resumeDateInput}!`);
+      setLifecycleNote('');
+    } catch (err) {
+      toast.error(err?.message || 'Unable to save restart date.');
+    } finally {
+      setSavingLifecycle(false);
+    }
+  };
+
+  const lifecycleEntries = useMemo(() => {
+    const raw = studentRecord?.busLifecycleLog;
+    if (!raw || typeof raw !== 'object') return [];
+    return Object.entries(raw)
+      .map(([id, item]) => ({ id, ...item }))
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  }, [studentRecord?.busLifecycleLog]);
 
   return (
     <div className="space-y-4">
@@ -433,6 +518,211 @@ export default function WaitingStatus({
               </Button>
             </div>
           </div>
+        </div>
+
+        {/* 7-Day Daily Attendance History + Custom Date Update */}
+        <div className="mt-4 space-y-3 border-t border-slate-100 pt-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold text-[#0F172A]">
+              7-Day Daily Attendance Record
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <input
+                type="date"
+                value={customAttendanceDate}
+                onChange={(e) => setCustomAttendanceDate(e.target.value)}
+                className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-[11px] focus:border-[#2563EB] focus:outline-none"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="success"
+                loading={savingIntentKey === customAttendanceDate}
+                onClick={() =>
+                  handleAttendanceUpdate(customAttendanceDate, customAttendanceDate, 'COMING')
+                }
+              >
+                Mark Coming
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="danger"
+                loading={savingIntentKey === customAttendanceDate}
+                onClick={() =>
+                  handleAttendanceUpdate(customAttendanceDate, customAttendanceDate, 'NOT_COMING')
+                }
+              >
+                Mark Off
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1.5 text-center">
+            {[-4, -3, -2, -1, 0, 1, 2].map((offset) => {
+              const dk = getLocalDateKey(offset);
+              const entry = attendanceMap[dk];
+              const isComing = entry?.status === 'COMING';
+              const isOff = entry?.status === 'NOT_COMING';
+              return (
+                <button
+                  key={dk}
+                  type="button"
+                  onClick={() => setCustomAttendanceDate(dk)}
+                  className={`rounded-xl border p-2 text-[10px] transition-all ${
+                    customAttendanceDate === dk
+                      ? 'border-[#2563EB] ring-2 ring-[#2563EB]/20'
+                      : 'border-slate-200'
+                  } ${
+                    isComing
+                      ? 'bg-emerald-50 text-[#16A34A]'
+                      : isOff
+                      ? 'bg-red-50 text-[#DC2626]'
+                      : 'bg-white text-slate-500'
+                  }`}
+                >
+                  <p className="font-bold">
+                    {offset === 0 ? 'Today' : offset === 1 ? 'Tmrw' : dk.slice(5)}
+                  </p>
+                  <p className="mt-1 font-extrabold">
+                    {isComing ? '✓ In' : isOff ? '✕ Off' : '—'}
+                  </p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </Card>
+
+      {/* Bus Pass Lifecycle: Joined Date, Stop Bus Date & Restart Again Date */}
+      <Card
+        title={
+          <span className="inline-flex items-center gap-2">
+            <CalendarClock className="h-4 w-4 text-[#2563EB]" />
+            Bus Membership Dates (Joined • Stop • Start Again)
+          </span>
+        }
+        subtitle="Track when you joined the bus, schedule a stop/leave date, or set your restart date"
+        action={
+          <StatusIndicator
+            status={
+              studentRecord?.busServiceState === 'STOPPED'
+                ? 'BREAKDOWN'
+                : studentRecord?.busServiceState === 'PAUSED'
+                ? 'DELAYED'
+                : 'active'
+            }
+            label={studentRecord?.busServiceState || 'ACTIVE'}
+          />
+        }
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
+              <p className="text-[11px] text-slate-500">Bus Joined / Started On</p>
+              <p className="mt-1 font-bold text-[#0F172A]">
+                {studentRecord?.busJoinedDate || todayKey}
+              </p>
+            </div>
+            <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-xs">
+              <p className="text-[11px] text-amber-800">Stopped / Leave From Date</p>
+              <p className="mt-1 font-bold text-[#0F172A]">
+                {studentRecord?.busStoppedDate || 'Active (Not Stopped)'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-xs">
+              <p className="text-[11px] text-[#16A34A]">Restart / Start Again Date</p>
+              <p className="mt-1 font-bold text-[#0F172A]">
+                {studentRecord?.busResumeDate || '—'}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                Stop Bus Date
+              </label>
+              <input
+                type="date"
+                value={stopDateInput}
+                onChange={(e) => setStopDateInput(e.target.value)}
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                Start Again / Restart Date
+              </label>
+              <input
+                type="date"
+                value={resumeDateInput}
+                onChange={(e) => setResumeDateInput(e.target.value)}
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                Reason / Note (Optional)
+              </label>
+              <input
+                type="text"
+                value={lifecycleNote}
+                onChange={(e) => setLifecycleNote(e.target.value)}
+                placeholder="e.g., Vacation / Exams / Shifting"
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="danger"
+              loading={savingLifecycle}
+              onClick={handleStopBusDates}
+            >
+              <Square className="h-3.5 w-3.5" />
+              Stop / Pause Bus from {stopDateInput || 'Date'}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="success"
+              loading={savingLifecycle}
+              onClick={handleRestartBusDate}
+            >
+              <Play className="h-3.5 w-3.5" />
+              Start Again on {resumeDateInput || 'Date'}
+            </Button>
+          </div>
+
+          {lifecycleEntries.length > 0 && (
+            <div className="space-y-1.5 border-t border-slate-100 pt-2.5">
+              <p className="text-[11px] font-semibold text-slate-500">
+                Bus Start / Stop Timeline
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {lifecycleEntries.slice(0, 6).map((item) => (
+                  <span
+                    key={item.id}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium ${
+                      item.action === 'STOPPED'
+                        ? 'border-red-200 bg-red-50 text-[#DC2626]'
+                        : item.action === 'RESUMED'
+                        ? 'border-emerald-200 bg-emerald-50 text-[#16A34A]'
+                        : 'border-blue-200 bg-blue-50 text-[#2563EB]'
+                    }`}
+                  >
+                    {item.action}: {item.date}
+                    {item.resumeDate ? ` → Restart: ${item.resumeDate}` : ''}
+                    {item.note ? ` (${item.note})` : ''}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </Card>
     </div>

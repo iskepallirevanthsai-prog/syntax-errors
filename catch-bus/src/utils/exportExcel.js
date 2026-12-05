@@ -26,6 +26,12 @@ export function exportCommuterLogToExcel(rows = [], filenamePrefix = 'catch-bus-
     'Credit / Refundable (INR)',
     'Fee Status',
     'Adjustment Note',
+    'Joined Bus Date',
+    'Stopped Bus Date',
+    'Restart Bus Date',
+    'Bus Service State',
+    'Today Attendance',
+    'Tomorrow Attendance',
     'Account Status',
   ];
 
@@ -61,6 +67,12 @@ export function exportCommuterLogToExcel(rows = [], filenamePrefix = 'catch-bus-
             : 'Pending'
           : 'Paid',
         r.feeAdjustmentNote || '',
+        r.busJoinedDate || '',
+        r.busStoppedDate || '',
+        r.busResumeDate || '',
+        r.busServiceState || 'ACTIVE',
+        r.todayAttendanceStatus || 'Not Marked',
+        r.tomorrowAttendanceStatus || 'Not Marked',
         r.status || 'active',
       ];
       return `<tr>${cells

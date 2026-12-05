@@ -45,6 +45,7 @@ import {
   estimateMonthsSince,
   formatCurrencyINR,
   formatRelativeTime,
+  getLocalDateKey,
 } from '../../utils/formatters';
 import { exportCommuterLogToExcel } from '../../utils/exportExcel';
 
@@ -55,6 +56,7 @@ export default function StudentManagementSection({
   routes,
   stopRequests = [],
   feePayments = {},
+  dailyAttendance = {},
   collegeSettings,
   feeSettings,
 }) {
@@ -62,6 +64,7 @@ export default function StudentManagementSection({
   const [search, setSearch] = useState('');
   const [busFilter, setBusFilter] = useState('all');
   const [routeFilter, setRouteFilter] = useState('all');
+  const [attendanceDate, setAttendanceDate] = useState(() => getLocalDateKey(0));
   const [thresholdPct, setThresholdPct] = useState(50);
   const [sendingReminder, setSendingReminder] = useState(false);
 
@@ -76,6 +79,10 @@ export default function StudentManagementSection({
     annualFee: 0,
     paidAmount: 0,
     feeAdjustmentNote: '',
+    busJoinedDate: '',
+    busStoppedDate: '',
+    busResumeDate: '',
+    busServiceState: 'ACTIVE',
     status: USER_STATUS.ACTIVE,
   });
   const [proRataForm, setProRataForm] = useState({
@@ -123,7 +130,10 @@ export default function StudentManagementSection({
     });
   }, [students, user?.uid, userMap]);
 
-  // Enrich each student with resolved stop annual fee, paid amount, and pending balance
+  // Enrich each student with resolved stop annual fee, paid amount, attendance & bus lifecycle dates
+  const todayKey = getLocalDateKey(0);
+  const tomorrowKey = getLocalDateKey(1);
+
   const enrichedStudents = useMemo(() => {
     return studentOnlyList.map((st) => {
       const bus = busMap[st.busId] || null;
@@ -139,6 +149,12 @@ export default function StudentManagementSection({
       const pendingPct =
         annualFee > 0 ? Math.round((pendingAmount / annualFee) * 100) : 0;
 
+      const busDaily = st.busId ? dailyAttendance?.[st.busId] || {} : {};
+      const todayAttendanceStatus = busDaily?.[todayKey]?.[st.uid]?.status || 'Not Marked';
+      const tomorrowAttendanceStatus = busDaily?.[tomorrowKey]?.[st.uid]?.status || 'Not Marked';
+      const selectedDateAttendanceStatus =
+        busDaily?.[attendanceDate]?.[st.uid]?.status || 'Not Marked';
+
       return {
         ...st,
         bus,
@@ -149,9 +165,12 @@ export default function StudentManagementSection({
         pendingAmount,
         creditAmount,
         pendingPct,
+        todayAttendanceStatus,
+        tomorrowAttendanceStatus,
+        selectedDateAttendanceStatus,
       };
     });
-  }, [studentOnlyList, busMap, routeMap]);
+  }, [studentOnlyList, busMap, routeMap, dailyAttendance, todayKey, tomorrowKey, attendanceDate]);
 
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -231,6 +250,10 @@ export default function StudentManagementSection({
       annualFee: oldFee,
       paidAmount: student.resolvedPaidAmount ?? 0,
       feeAdjustmentNote: student.feeAdjustmentNote || '',
+      busJoinedDate: student.busJoinedDate || '',
+      busStoppedDate: student.busStoppedDate || '',
+      busResumeDate: student.busResumeDate || '',
+      busServiceState: student.busServiceState || 'ACTIVE',
       status: student.status || USER_STATUS.ACTIVE,
     });
     setProRataForm({
@@ -730,6 +753,16 @@ export default function StudentManagementSection({
               </option>
             ))}
           </select>
+
+          <div className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-2.5 py-1">
+            <span className="text-[11px] font-semibold text-slate-500">Attendance:</span>
+            <input
+              type="date"
+              value={attendanceDate}
+              onChange={(e) => setAttendanceDate(e.target.value)}
+              className="h-7 text-xs font-medium text-[#0F172A] focus:outline-none"
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -773,7 +806,7 @@ export default function StudentManagementSection({
                   <th className="px-5 py-3.5 font-semibold">Bus &amp; Route</th>
                   <th className="px-5 py-3.5 font-semibold">Boarding Stop</th>
                   <th className="px-5 py-3.5 font-semibold">Annual Fee / Pending</th>
-                  <th className="px-5 py-3.5 font-semibold">Status</th>
+                  <th className="px-5 py-3.5 font-semibold">Attendance &amp; Bus Dates</th>
                   <th className="px-5 py-3.5 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
@@ -847,8 +880,26 @@ export default function StudentManagementSection({
                           </p>
                         )}
                       </td>
-                      <td className="px-5 py-3.5">
-                        <StatusIndicator status={st.status} />
+                      <td className="space-y-1 px-5 py-3.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <StatusIndicator status={st.status} />
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+                              st.selectedDateAttendanceStatus === 'COMING'
+                                ? 'bg-emerald-100 text-[#16A34A]'
+                                : st.selectedDateAttendanceStatus === 'NOT_COMING'
+                                ? 'bg-red-100 text-[#DC2626]'
+                                : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            {attendanceDate}: {st.selectedDateAttendanceStatus === 'COMING' ? 'Coming' : st.selectedDateAttendanceStatus === 'NOT_COMING' ? 'Off' : '—'}
+                          </span>
+                        </div>
+                        <p className="text-[10px] text-slate-500">
+                          Joined: {st.busJoinedDate || '—'}
+                          {st.busStoppedDate ? ` • Stopped: ${st.busStoppedDate}` : ''}
+                          {st.busResumeDate ? ` • Restart: ${st.busResumeDate}` : ''}
+                        </p>
                       </td>
                       <td className="px-5 py-3.5 text-right">
                         <div className="inline-flex items-center gap-1">
@@ -1175,6 +1226,65 @@ export default function StudentManagementSection({
                 onChange={(e) => setForm((p) => ({ ...p, paidAmount: e.target.value }))}
                 className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#2563EB] focus:outline-none"
               />
+            </div>
+          </div>
+
+          {/* Bus Membership Dates: Joined, Stopped, Restart */}
+          <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-4">
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                Bus Joined Date
+              </label>
+              <input
+                type="date"
+                value={form.busJoinedDate}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, busJoinedDate: e.target.value }))
+                }
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                Stopped Date
+              </label>
+              <input
+                type="date"
+                value={form.busStoppedDate}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, busStoppedDate: e.target.value }))
+                }
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                Restart Date
+              </label>
+              <input
+                type="date"
+                value={form.busResumeDate}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, busResumeDate: e.target.value }))
+                }
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs focus:border-[#2563EB] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold text-slate-700">
+                Bus Service State
+              </label>
+              <select
+                value={form.busServiceState}
+                onChange={(e) =>
+                  setForm((p) => ({ ...p, busServiceState: e.target.value }))
+                }
+                className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs focus:border-[#2563EB] focus:outline-none"
+              >
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="PAUSED">PAUSED</option>
+                <option value="STOPPED">STOPPED</option>
+              </select>
             </div>
           </div>
 
