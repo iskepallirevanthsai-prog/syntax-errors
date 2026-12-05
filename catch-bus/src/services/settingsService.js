@@ -1,5 +1,11 @@
+import {
+  createUserWithEmailAndPassword,
+  sendEmailVerification,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
 import { onValue, ref, set, update } from 'firebase/database';
-import { db } from '../config/firebase';
+import { db, getProvisionerAuth } from '../config/firebase';
 import { DEFAULT_COLLEGE_SETTINGS, ROLES, USER_STATUS } from '../utils/constants';
 
 function ensureDb() {
@@ -78,5 +84,60 @@ export async function updateUserRoleAccess(uid, role, status = USER_STATUS.ACTIV
     [`users/${uid}/role`]: role,
     [`users/${uid}/status`]: status,
   });
+}
+
+/**
+ * Create a brand-new Administrator account directly with Email + Password using
+ * a secondary Firebase Auth instance so the active Admin stays signed in.
+ */
+export async function createAdminAccount({ name, email, password }) {
+  const database = ensureDb();
+  const cleanName = String(name || '').trim();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+
+  if (!cleanName) throw new Error('Administrator full name is required.');
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Enter a valid email address.');
+  }
+  if (!password || password.length < 6) {
+    throw new Error('Password must be at least 6 characters.');
+  }
+
+  const secondaryAuth = getProvisionerAuth();
+  let newUid = null;
+  let verificationSent = false;
+
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, cleanEmail, password);
+    newUid = cred.user.uid;
+    await updateProfile(cred.user, { displayName: cleanName });
+    try {
+      await sendEmailVerification(cred.user);
+      verificationSent = true;
+    } catch {
+      verificationSent = false;
+    }
+  } catch (err) {
+    if (err?.code === 'auth/email-already-in-use') {
+      throw new Error(
+        'This email is already registered — promote it using the Registered Account dropdown below.'
+      );
+    }
+    throw err;
+  } finally {
+    await signOut(secondaryAuth).catch(() => {});
+  }
+
+  await update(ref(database), {
+    [`users/${newUid}`]: {
+      name: cleanName,
+      email: cleanEmail,
+      role: ROLES.ADMIN,
+      status: USER_STATUS.ACTIVE,
+    },
+    [`students/${newUid}`]: null,
+  });
+
+  return { uid: newUid, name: cleanName, email: cleanEmail, verificationSent };
 }
 

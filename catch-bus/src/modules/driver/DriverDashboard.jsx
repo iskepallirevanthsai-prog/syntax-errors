@@ -116,6 +116,8 @@ export default function DriverDashboard() {
   const [permError, setPermError] = useState('');
 
   const [trackingMode, setTrackingMode] = useState(TRACKING_MODE.LIVE_GPS);
+  const [tripDirection, setTripDirection] = useState('TO_CAMPUS'); // 'TO_CAMPUS' | 'FROM_CAMPUS'
+  const [sendingStartNotify, setSendingStartNotify] = useState(false);
   const [notifPerm, setNotifPerm] = useState(() => getNotificationPermissionState());
   const [wakeLockActive, setWakeLockActive] = useState(false);
   const [switchingRoute, setSwitchingRoute] = useState(false);
@@ -317,10 +319,25 @@ export default function DriverDashboard() {
 
   const isHolding = Boolean(holdState && holdState.until > now);
 
-  // Build simulation waypoints: add a ~400m approach point before each stop so 500m alerts trigger naturally
+  // Build simulation waypoints: supports Morning (Stops -> Campus) and Return (From Campus -> Stops)
   const routeWaypoints = useMemo(() => {
-    const stops = route?.orderedStops || [];
+    const rawStops = route?.orderedStops || [];
+    const stops = tripDirection === 'FROM_CAMPUS' ? [...rawStops].reverse() : rawStops;
     const pts = [];
+
+    if (
+      tripDirection === 'FROM_CAMPUS' &&
+      college &&
+      Number.isFinite(Number(college.latitude)) &&
+      Number.isFinite(Number(college.longitude))
+    ) {
+      pts.push({
+        latitude: Number(college.latitude),
+        longitude: Number(college.longitude),
+        stopIndex: 0,
+        name: college.name || 'College Campus',
+      });
+    }
 
     stops.forEach((s, idx) => {
       const lat = Number(s.latitude);
@@ -345,6 +362,7 @@ export default function DriverDashboard() {
     });
 
     if (
+      tripDirection !== 'FROM_CAMPUS' &&
       college &&
       Number.isFinite(Number(college.latitude)) &&
       Number.isFinite(Number(college.longitude))
@@ -357,16 +375,32 @@ export default function DriverDashboard() {
       });
     }
     return pts;
-  }, [route?.orderedStops, college]);
+  }, [route?.orderedStops, college, tripDirection]);
 
   // Ordered stops + campus for road-following OSRM polyline
   const roadWaypoints = useMemo(() => {
-    const stops = route?.orderedStops || [];
-    const pts = stops.map((s) => ({
-      latitude: Number(s.latitude),
-      longitude: Number(s.longitude),
-    }));
+    const rawStops = route?.orderedStops || [];
+    const stops = tripDirection === 'FROM_CAMPUS' ? [...rawStops].reverse() : rawStops;
+    const pts = [];
     if (
+      tripDirection === 'FROM_CAMPUS' &&
+      college &&
+      Number.isFinite(Number(college.latitude)) &&
+      Number.isFinite(Number(college.longitude))
+    ) {
+      pts.push({
+        latitude: Number(college.latitude),
+        longitude: Number(college.longitude),
+      });
+    }
+    stops.forEach((s) => {
+      pts.push({
+        latitude: Number(s.latitude),
+        longitude: Number(s.longitude),
+      });
+    });
+    if (
+      tripDirection !== 'FROM_CAMPUS' &&
       college &&
       Number.isFinite(Number(college.latitude)) &&
       Number.isFinite(Number(college.longitude))
@@ -377,7 +411,7 @@ export default function DriverDashboard() {
       });
     }
     return pts;
-  }, [route?.orderedStops, college]);
+  }, [route?.orderedStops, college, tripDirection]);
 
   const roadRoute = useRoadRoute(roadWaypoints);
 
@@ -819,7 +853,7 @@ export default function DriverDashboard() {
       if (notifPerm === 'default') {
         requestDriverNotificationPermission().then(setNotifPerm).catch(() => {});
       }
-      await startBusTrip({
+      const tripId = await startBusTrip({
         busId: assignedBusId,
         driverId: user.uid,
         routeId: bus?.routeId || null,
@@ -827,11 +861,48 @@ export default function DriverDashboard() {
         longitude: startPt.longitude,
         trackingMode,
       });
-      toast.success('Trip started! 500m stop alerts & live tracking active.');
+      const isFromCampus = tripDirection === 'FROM_CAMPUS';
+      await sendDriverBusAlert({
+        busId: assignedBusId,
+        senderId: user.uid,
+        tripId,
+        type: NOTIFICATION_TYPE.TRIP_UPDATE,
+        title: isFromCampus
+          ? `Bus ${bus?.busNumber || ''} Has Started from ${college?.name || 'College Campus'}`
+          : `Bus ${bus?.busNumber || ''} Has Started (${route?.name || 'Morning Trip'})`,
+        message: isFromCampus
+          ? `Bus ${bus?.busNumber || ''} has departed from ${college?.name || 'College Campus'}. Track live location on Catch Bus.`
+          : `Bus ${bus?.busNumber || ''} has started its trip along ${route?.name || 'the assigned route'}.`,
+      }).catch(() => {});
+      toast.success(
+        isFromCampus
+          ? 'Trip started from campus — "Bus Has Started" notification sent!'
+          : 'Trip started — "Bus Has Started" notification & 500m alerts active!'
+      );
     } catch (err) {
       toast.error(err?.message || 'Unable to start trip.');
     } finally {
       setBusyAction(false);
+    }
+  };
+
+  const handleNotifyBusStartedFromCampus = async () => {
+    if (!assignedBusId || !user?.uid || !bus) return;
+    setSendingStartNotify(true);
+    try {
+      await sendDriverBusAlert({
+        busId: assignedBusId,
+        senderId: user.uid,
+        tripId: activeTrip?.id || null,
+        type: NOTIFICATION_TYPE.TRIP_UPDATE,
+        title: `Bus ${bus.busNumber} Has Started from ${college?.name || 'College Campus'}`,
+        message: `Bus ${bus.busNumber} has left ${college?.name || 'College Campus'} on ${route?.name || 'its route'}. Track live location & arrival updates now.`,
+      });
+      toast.success('"Bus Has Started from Campus" notification sent to commuters!');
+    } catch (err) {
+      toast.error(err?.message || 'Unable to send departure notification.');
+    } finally {
+      setSendingStartNotify(false);
     }
   };
 
@@ -1271,6 +1342,36 @@ export default function DriverDashboard() {
 
                         <div>
                           <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                            Trip Direction
+                          </label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setTripDirection('TO_CAMPUS')}
+                              className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                                tripDirection === 'TO_CAMPUS'
+                                  ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
+                                  : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              To Campus (Morning)
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setTripDirection('FROM_CAMPUS')}
+                              className={`rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                                tripDirection === 'FROM_CAMPUS'
+                                  ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
+                                  : 'border-slate-200 text-slate-600 hover:bg-slate-50'
+                              }`}
+                            >
+                              From Campus (Return)
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                             Location Source
                           </label>
                           <div className="grid grid-cols-2 gap-2">
@@ -1308,7 +1409,19 @@ export default function DriverDashboard() {
                               size="lg"
                             >
                               <Play className="h-4 w-4" />
-                              Start Trip Automatically
+                              {tripDirection === 'FROM_CAMPUS'
+                                ? 'Start Trip & Notify Left Campus'
+                                : 'Start Trip Automatically'}
+                            </Button>
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={handleNotifyBusStartedFromCampus}
+                              loading={sendingStartNotify}
+                              className="w-full border-blue-200 text-[#2563EB] hover:bg-blue-50"
+                            >
+                              <BellRing className="h-3.5 w-3.5" />
+                              Send &ldquo;Bus Started from Campus&rdquo; Alert
                             </Button>
                             {liveBus && (
                               <Button
@@ -1370,6 +1483,17 @@ export default function DriverDashboard() {
                                 Complete Trip
                               </Button>
                             </div>
+
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={handleNotifyBusStartedFromCampus}
+                              loading={sendingStartNotify}
+                              className="w-full border-blue-200 text-[#2563EB] hover:bg-blue-50"
+                            >
+                              <BellRing className="h-3.5 w-3.5" />
+                              Notify: Bus Started from Campus
+                            </Button>
 
                             <Button
                               variant="ghost"

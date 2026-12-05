@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { IndianRupee, MapPin, Save, ShieldCheck, UserCog } from 'lucide-react';
+import { IndianRupee, MapPin, Save, ShieldCheck, UserCog, UserPlus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button, Card, Map, StatusIndicator } from '../../components/shared';
 import { useAuth } from '../../hooks/useAuth';
 import {
   DEFAULT_FEE_SETTINGS,
+  createAdminAccount,
   saveCollegeSettings,
   saveFeeSettings,
   updateUserRoleAccess,
@@ -33,6 +34,12 @@ export default function SettingsSection({ collegeSettings, feeSettings, users = 
 
   const [selectedUid, setSelectedUid] = useState('');
   const [grantingAdmin, setGrantingAdmin] = useState(false);
+  const [newAdminForm, setNewAdminForm] = useState({
+    name: '',
+    email: '',
+    password: '',
+  });
+  const [creatingAdmin, setCreatingAdmin] = useState(false);
 
   useEffect(() => {
     if (collegeSettings) {
@@ -141,6 +148,24 @@ export default function SettingsSection({ collegeSettings, feeSettings, users = 
       toast.error(err?.message || 'Failed to grant administrator access.');
     } finally {
       setGrantingAdmin(false);
+    }
+  };
+
+  const handleCreateAdminWithPassword = async (e) => {
+    e.preventDefault();
+    setCreatingAdmin(true);
+    try {
+      const created = await createAdminAccount(newAdminForm);
+      toast.success(
+        created.verificationSent
+          ? `Admin "${created.name}" created! Verification email sent to ${created.email}.`
+          : `Admin "${created.name}" created! Ask them to verify email via /verify-email before opening /admin.`
+      );
+      setNewAdminForm({ name: '', email: '', password: '' });
+    } catch (err) {
+      toast.error(err?.message || 'Unable to create administrator account.');
+    } finally {
+      setCreatingAdmin(false);
     }
   };
 
@@ -415,43 +440,108 @@ export default function SettingsSection({ collegeSettings, feeSettings, users = 
       {/* Administrator Access Delegation */}
       <Card
         title="Administrator Access Management"
-        subtitle="Grant admin privileges to other registered & email-verified Gmail accounts"
+        subtitle="Create new admin credentials with Email + Password or promote existing verified accounts"
       >
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <form onSubmit={handleGrantAdmin} className="space-y-3">
-            <label className="block text-xs font-semibold text-slate-700">
-              Select Registered Account to Promote to Admin
-            </label>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <select
-                required
-                value={selectedUid}
-                onChange={(e) => setSelectedUid(e.target.value)}
-                className="h-10 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#2563EB] focus:outline-none"
-              >
-                <option value="">-- Choose registered account --</option>
-                {nonAdminUsers.map((u) => (
-                  <option key={u.uid} value={u.uid}>
-                    {u.name} ({u.email}) — {u.role}
-                  </option>
-                ))}
-              </select>
-              <Button type="submit" loading={grantingAdmin}>
-                <UserCog className="h-4 w-4" />
-                Grant Admin
-              </Button>
-            </div>
-            <p className="text-[11px] text-slate-500">
-              The account owner must verify their email via <code>/verify-email</code> before
-              accessing <code>/admin</code>.
-            </p>
-          </form>
+          <div className="min-w-0 space-y-5">
+            {/* Create New Admin with Email + Password */}
+            <form
+              onSubmit={handleCreateAdminWithPassword}
+              className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4"
+            >
+              <p className="flex items-center gap-1.5 text-xs font-bold text-[#0F172A]">
+                <UserPlus className="h-3.5 w-3.5 text-[#2563EB]" />
+                Create New Admin (Email &amp; Password)
+              </p>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <input
+                  type="text"
+                  required
+                  value={newAdminForm.name}
+                  onChange={(e) =>
+                    setNewAdminForm((p) => ({ ...p, name: e.target.value }))
+                  }
+                  placeholder="Full Name *"
+                  className="h-9 min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+                />
+                <input
+                  type="email"
+                  required
+                  value={newAdminForm.email}
+                  onChange={(e) =>
+                    setNewAdminForm((p) => ({ ...p, email: e.target.value }))
+                  }
+                  placeholder="Admin Email *"
+                  className="h-9 min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+                />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={newAdminForm.password}
+                  onChange={(e) =>
+                    setNewAdminForm((p) => ({ ...p, password: e.target.value }))
+                  }
+                  placeholder="Password (6+ chars) *"
+                  className="h-9 min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+                />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-slate-500">
+                  A verification email is sent automatically for first-time `/admin` sign-in.
+                </p>
+                <Button
+                  type="submit"
+                  size="sm"
+                  loading={creatingAdmin}
+                  className="shrink-0 whitespace-nowrap"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Add Admin
+                </Button>
+              </div>
+            </form>
 
-          <div className="space-y-2">
+            {/* Promote Existing Registered Account */}
+            <form onSubmit={handleGrantAdmin} className="space-y-2.5">
+              <label className="block text-xs font-semibold text-slate-700">
+                Or Promote Registered Account to Admin
+              </label>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <select
+                  required
+                  value={selectedUid}
+                  onChange={(e) => setSelectedUid(e.target.value)}
+                  className="h-10 w-full min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-[#2563EB] focus:outline-none"
+                >
+                  <option value="">-- Choose registered account --</option>
+                  {nonAdminUsers.map((u) => (
+                    <option key={u.uid} value={u.uid}>
+                      {u.name} ({u.email}) — {u.role}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  type="submit"
+                  loading={grantingAdmin}
+                  className="shrink-0 whitespace-nowrap"
+                >
+                  <UserCog className="h-4 w-4" />
+                  Grant Admin
+                </Button>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                The account owner must verify their email via <code>/verify-email</code> before
+                accessing <code>/admin</code>.
+              </p>
+            </form>
+          </div>
+
+          <div className="min-w-0 space-y-2">
             <p className="text-xs font-semibold text-slate-700">
               Current Administrators ({adminUsers.length})
             </p>
-            <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
+            <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
               {adminUsers.map((admin) => (
                 <div
                   key={admin.uid}
