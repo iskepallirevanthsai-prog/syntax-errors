@@ -1,4 +1,14 @@
-import { Bus, Clock, IndianRupee, MapPin, Navigation, Radio, UserCheck } from 'lucide-react';
+import {
+  Bus,
+  Clock,
+  Footprints,
+  IndianRupee,
+  LocateFixed,
+  MapPin,
+  Navigation,
+  Radio,
+  UserCheck,
+} from 'lucide-react';
 import { Card, StatusIndicator } from '../../../components/shared';
 import { TRACKING_MODE, TRIP_STATUS } from '../../../utils/constants';
 import { formatCurrencyINR, formatRelativeTime } from '../../../utils/formatters';
@@ -16,6 +26,7 @@ export default function BusDetails({
   studentRecord,
   liveBus,
   freshness,
+  studentGps = null,
 }) {
   const orderedStops = route?.orderedStops || [];
   const arrival = computeArrivalEstimate({
@@ -140,6 +151,62 @@ export default function BusDetails({
           </p>
         </div>
       </div>
+
+      {/* Student's Own Live Distance to Boarding / Nearest Stop */}
+      {assignedStop && studentGps && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs">
+          {studentGps.myCoords && studentGps.distToAssignedStopKm !== null ? (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="glass-icon-3d-green flex h-8 w-8 shrink-0 items-center justify-center rounded-xl">
+                <Footprints className="h-4 w-4" />
+              </span>
+              <div>
+                <p className="font-bold text-[#0F172A]">
+                  Your Stop ({assignedStop.name}) is{' '}
+                  <span className="text-[#16A34A]">
+                    {formatDistance(studentGps.distToAssignedStopKm)} away
+                  </span>{' '}
+                  <span className="font-medium text-slate-600">
+                    (~{studentGps.walkMinutesAssigned} min walk)
+                  </span>
+                </p>
+                {studentGps.nearestRouteStop &&
+                  (studentGps.nearestRouteStop.stop.id === assignedStop.id ? (
+                    <p className="text-[11px] text-[#16A34A]">
+                      Confirmed: {assignedStop.name} is the closest stop on this bus route to you.
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-600">
+                      Closest stop on route right now:{' '}
+                      <strong>{studentGps.nearestRouteStop.stop.name}</strong> (
+                      {formatDistance(studentGps.nearestRouteStop.distanceKm)} • ~
+                      {studentGps.nearestRouteStop.walkMinutes} min walk)
+                    </p>
+                  ))}
+              </div>
+            </div>
+          ) : (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-slate-700">
+                <span className="glass-icon-3d-blue flex h-7 w-7 shrink-0 items-center justify-center rounded-lg">
+                  <LocateFixed className="h-3.5 w-3.5" />
+                </span>
+                <span>
+                  See how far <strong>{assignedStop.name}</strong> is from your current location
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={studentGps.toggleMyGps}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1.5 text-[11px] font-semibold text-white shadow-xs hover:bg-blue-700"
+              >
+                <LocateFixed className="h-3.5 w-3.5" />
+                Check My Distance
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Metadata Row */}
       <div className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600 sm:grid-cols-2 lg:grid-cols-4">

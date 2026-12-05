@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Crosshair, ExternalLink, LocateFixed, Radio } from 'lucide-react';
+import { Crosshair, ExternalLink, Footprints, LocateFixed, Radio } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Map, StatusIndicator } from '../../../components/shared';
 import { useRoadRoute } from '../../../hooks/useRoadRoute';
 import { TRACKING_MODE, TRIP_STATUS } from '../../../utils/constants';
 import { formatRelativeTime } from '../../../utils/formatters';
+import { calculateDistanceKm, formatDistance } from '../utils/calculateDistance';
 import {
   getGoogleMapsDirectionsUrl,
   getGoogleMapsPinUrl,
@@ -17,27 +18,39 @@ export default function StudentMap({
   liveBus,
   freshness,
   college,
+  studentGps = null,
   heightClass = 'h-[360px] sm:h-[440px]',
 }) {
   const [recenterNonce, setRecenterNonce] = useState(0);
   const [focusTarget, setFocusTarget] = useState('auto'); // 'auto' | 'bus' | 'stop'
-  const [shareMyGps, setShareMyGps] = useState(false);
-  const [myCoords, setMyCoords] = useState(null);
+  const [localShareMyGps, setLocalShareMyGps] = useState(false);
+  const [localMyCoords, setLocalMyCoords] = useState(null);
+
+  const shareMyGps = studentGps ? studentGps.shareMyGps : localShareMyGps;
+  const myCoords = studentGps ? studentGps.myCoords : localMyCoords;
+  const handleToggleGps = () => {
+    if (studentGps?.toggleMyGps) {
+      studentGps.toggleMyGps();
+    } else {
+      setLocalShareMyGps((v) => !v);
+    }
+  };
 
   useEffect(() => {
-    if (!shareMyGps) {
-      setMyCoords(null);
+    if (studentGps) return;
+    if (!localShareMyGps) {
+      setLocalMyCoords(null);
       return;
     }
     if (!navigator.geolocation) {
       toast.error('Geolocation is not supported in this browser.');
-      setShareMyGps(false);
+      setLocalShareMyGps(false);
       return;
     }
 
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
-        setMyCoords({
+        setLocalMyCoords({
           latitude: pos.coords.latitude,
           longitude: pos.coords.longitude,
           label: 'Your Live Location',
@@ -45,7 +58,7 @@ export default function StudentMap({
       },
       (err) => {
         toast.error(`GPS unavailable: ${err.message}`);
-        setShareMyGps(false);
+        setLocalShareMyGps(false);
       },
       { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
     );
@@ -53,7 +66,7 @@ export default function StudentMap({
     return () => {
       navigator.geolocation.clearWatch(watchId);
     };
-  }, [shareMyGps]);
+  }, [studentGps, localShareMyGps]);
 
   const stops = useMemo(() => {
     const ordered = route?.orderedStops || [];
@@ -95,17 +108,44 @@ export default function StudentMap({
   const roadRoute = useRoadRoute(roadWaypoints);
 
   const polylines = useMemo(() => {
-    if (roadRoute.positions.length < 2) return [];
-    return [
-      {
+    const lines = [];
+    if (roadRoute.positions.length >= 2) {
+      lines.push({
         id: `student-route-${route?.id || 'line'}`,
         positions: roadRoute.positions,
         color: '#2563EB',
         dashed: !roadRoute.isRoadRouted,
         isRoadRouted: roadRoute.isRoadRouted,
-      },
-    ];
-  }, [roadRoute.positions, roadRoute.isRoadRouted, route?.id]);
+      });
+    }
+    if (myCoords && assignedStop) {
+      lines.push({
+        id: `student-walk-to-${assignedStop.id}`,
+        positions: [
+          [Number(myCoords.latitude), Number(myCoords.longitude)],
+          [Number(assignedStop.latitude), Number(assignedStop.longitude)],
+        ],
+        color: '#16A34A',
+        weight: 3,
+        dashed: true,
+        isRoadRouted: false,
+      });
+    }
+    return lines;
+  }, [roadRoute.positions, roadRoute.isRoadRouted, route?.id, myCoords, assignedStop]);
+
+  const stopDistKm = useMemo(() => {
+    if (studentGps?.distToAssignedStopKm !== undefined && studentGps?.distToAssignedStopKm !== null) {
+      return studentGps.distToAssignedStopKm;
+    }
+    if (!myCoords || !assignedStop) return null;
+    return calculateDistanceKm(
+      myCoords.latitude,
+      myCoords.longitude,
+      assignedStop.latitude,
+      assignedStop.longitude
+    );
+  }, [studentGps?.distToAssignedStopKm, myCoords, assignedStop]);
 
   const hasValidLiveCoords =
     liveBus &&
@@ -188,7 +228,7 @@ export default function StudentMap({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setShareMyGps((v) => !v)}
+            onClick={handleToggleGps}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold shadow-2xs transition-colors ${
               shareMyGps
                 ? 'border-[#2563EB] bg-blue-50 text-[#2563EB]'
@@ -238,6 +278,24 @@ export default function StudentMap({
           )}
         </div>
       </div>
+
+      {myCoords && assignedStop && stopDistKm !== null && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-xs text-emerald-950">
+          <Footprints className="h-3.5 w-3.5 shrink-0 text-[#16A34A]" />
+          <span>
+            You → <strong>{assignedStop.name}</strong>:{' '}
+            <strong className="text-[#16A34A]">{formatDistance(stopDistKm)}</strong> (~
+            {Math.max(1, Math.round((stopDistKm * 1000) / 75))} min walk)
+          </span>
+          {studentGps?.nearestRouteStop &&
+            studentGps.nearestRouteStop.stop.id !== assignedStop.id && (
+              <span className="text-[11px] text-slate-600">
+                • Nearest stop: <strong>{studentGps.nearestRouteStop.stop.name}</strong> (
+                {formatDistance(studentGps.nearestRouteStop.distanceKm)})
+              </span>
+            )}
+        </div>
+      )}
 
       {hasValidLiveCoords && (freshness === 'offline' || isTripStopped) && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">

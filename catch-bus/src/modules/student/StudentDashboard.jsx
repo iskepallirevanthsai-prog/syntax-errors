@@ -16,6 +16,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { cancelMyStopRequest } from '../../services/stopRequestService';
 import { STOP_REQUEST_STATUS } from '../../utils/constants';
 import { useStudentBus } from './hooks/useStudentBus';
+import { useStudentGps } from './hooks/useStudentGps';
 import { useLiveBus } from './hooks/useLiveBus';
 import { useNotifications } from './hooks/useNotifications';
 import { clearStudentSelection } from './services/studentService';
@@ -59,6 +60,11 @@ export default function StudentDashboard() {
   } = useStudentBus();
 
   const { liveBus, freshness } = useLiveBus(assignedBus?.id || null);
+
+  const studentGps = useStudentGps({
+    route: assignedRoute,
+    assignedStop,
+  });
 
   const {
     notifications,
@@ -298,6 +304,7 @@ export default function StudentDashboard() {
               studentRecord={studentRecord}
               liveBus={liveBus}
               freshness={freshness}
+              studentGps={studentGps}
             />
 
             <WaitingStatus
@@ -330,6 +337,7 @@ export default function StudentDashboard() {
                   liveBus={liveBus}
                   freshness={freshness}
                   college={college}
+                  studentGps={studentGps}
                   heightClass="h-[280px]"
                 />
               </Card>
@@ -359,6 +367,7 @@ export default function StudentDashboard() {
                 liveBus={liveBus}
                 freshness={freshness}
                 college={college}
+                studentGps={studentGps}
                 heightClass="h-[420px] sm:h-[480px]"
               />
             </Card>
@@ -372,6 +381,7 @@ export default function StudentDashboard() {
               studentRecord={studentRecord}
               liveBus={liveBus}
               freshness={freshness}
+              studentGps={studentGps}
             />
 
             <RouteTimeline
