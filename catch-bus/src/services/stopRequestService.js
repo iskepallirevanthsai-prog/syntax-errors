@@ -192,6 +192,8 @@ export async function approveCustomStopRequest({
   insertIndex = null,
   customStopName = '',
   customFee = null,
+  adjustedAnnualFee = null,
+  feeAdjustmentNote = null,
 }) {
   const database = ensureDb();
   if (!request?.uid || !request?.studentId) {
@@ -262,8 +264,15 @@ export async function approveCustomStopRequest({
   });
 
   const existingPaid = Math.max(0, Number(studentRecord?.paidAmount || 0));
+  const studentFinalFee =
+    adjustedAnnualFee !== null &&
+    adjustedAnnualFee !== '' &&
+    Number.isFinite(Number(adjustedAnnualFee))
+      ? Math.max(0, Number(adjustedAnnualFee))
+      : computedFee;
+  const creditAmount = Math.max(0, existingPaid - studentFinalFee);
   const nextFeeStatus =
-    computedFee > 0 && existingPaid >= computedFee
+    studentFinalFee > 0 && existingPaid >= studentFinalFee
       ? 'paid'
       : existingPaid > 0
       ? 'partial'
@@ -273,20 +282,23 @@ export async function approveCustomStopRequest({
     [`routes/${route.id}/stops`]: stopsMap,
     [`students/${request.studentId}/busId`]: request.busId,
     [`students/${request.studentId}/stopId`]: newStopId,
-    [`students/${request.studentId}/annualFee`]: computedFee,
+    [`students/${request.studentId}/annualFee`]: studentFinalFee,
+    [`students/${request.studentId}/creditAmount`]: creditAmount > 0 ? creditAmount : null,
+    [`students/${request.studentId}/feeAdjustmentNote`]: feeAdjustmentNote || null,
+    [`students/${request.studentId}/stopAssignedAt`]: Date.now(),
     [`students/${request.studentId}/feeStatus`]: nextFeeStatus,
     [`students/${request.studentId}/status`]: USER_STATUS.ACTIVE,
     [`users/${request.studentId}/status`]: USER_STATUS.ACTIVE,
     [`stopRequests/${request.uid}/status`]: STOP_REQUEST_STATUS.APPROVED,
     [`stopRequests/${request.uid}/stopName`]: finalStopName,
     [`stopRequests/${request.uid}/approvedStopId`]: newStopId,
-    [`stopRequests/${request.uid}/approvedAnnualFee`]: computedFee,
+    [`stopRequests/${request.uid}/approvedAnnualFee`]: studentFinalFee,
     [`stopRequests/${request.uid}/reviewedBy`]: adminUid || null,
     [`stopRequests/${request.uid}/reviewedAt`]: serverTimestamp(),
   };
 
   await update(ref(database), updates);
-  return { stopId: newStopId, annualFee: computedFee };
+  return { stopId: newStopId, annualFee: studentFinalFee };
 }
 
 export async function rejectCustomStopRequest({ requestUid, adminUid, reason = '' }) {

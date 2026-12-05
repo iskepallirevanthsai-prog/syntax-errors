@@ -37,7 +37,13 @@ import {
   STOP_REQUEST_STATUS,
   USER_STATUS,
 } from '../../utils/constants';
-import { computeStopAnnualFee, formatCurrencyINR, formatRelativeTime } from '../../utils/formatters';
+import {
+  computeProRataAnnualFee,
+  computeStopAnnualFee,
+  estimateMonthsSince,
+  formatCurrencyINR,
+  formatRelativeTime,
+} from '../../utils/formatters';
 import { exportCommuterLogToExcel } from '../../utils/exportExcel';
 
 export default function StudentManagementSection({
@@ -66,7 +72,15 @@ export default function StudentManagementSection({
     stopId: '',
     annualFee: 0,
     paidAmount: 0,
+    feeAdjustmentNote: '',
     status: USER_STATUS.ACTIVE,
+  });
+  const [proRataForm, setProRataForm] = useState({
+    enabled: false,
+    oldAnnualFee: 0,
+    newStopAnnualFee: 0,
+    monthsUsed: 0,
+    totalMonths: 12,
   });
   const [saving, setSaving] = useState(false);
 
@@ -75,6 +89,8 @@ export default function StudentManagementSection({
     stopName: '',
     insertIndex: 0,
     annualFee: 0,
+    monthsUsed: 0,
+    totalMonths: 12,
     rejectionReason: '',
   });
   const [reviewBusy, setReviewBusy] = useState(false);
@@ -115,6 +131,7 @@ export default function StudentManagementSection({
           : Number(stop?.annualFee || 0);
       const paidAmount = Math.max(0, Number(st.paidAmount || 0));
       const pendingAmount = Math.max(0, annualFee - paidAmount);
+      const creditAmount = Math.max(0, paidAmount - annualFee);
       const pendingPct =
         annualFee > 0 ? Math.round((pendingAmount / annualFee) * 100) : 0;
 
@@ -126,6 +143,7 @@ export default function StudentManagementSection({
         resolvedAnnualFee: annualFee,
         resolvedPaidAmount: paidAmount,
         pendingAmount,
+        creditAmount,
         pendingPct,
       };
     });
@@ -182,7 +200,22 @@ export default function StudentManagementSection({
     return routeMap[bus.routeId]?.orderedStops || [];
   }, [form.busId, busMap, routeMap]);
 
+  const editProRataPreview = useMemo(() => {
+    if (!proRataForm.enabled) return null;
+    return computeProRataAnnualFee({
+      oldAnnualFee: proRataForm.oldAnnualFee,
+      newAnnualFee: proRataForm.newStopAnnualFee,
+      monthsUsed: proRataForm.monthsUsed,
+      totalMonths: proRataForm.totalMonths,
+      paidAmount: form.paidAmount,
+    });
+  }, [proRataForm, form.paidAmount]);
+
   const openEdit = (student) => {
+    const oldFee = student.resolvedAnnualFee ?? 0;
+    const estMonths = student.stopAssignedAt
+      ? estimateMonthsSince(student.stopAssignedAt)
+      : 0;
     setEditingStudent(student);
     setForm({
       name: student.name || '',
@@ -191,20 +224,75 @@ export default function StudentManagementSection({
       department: student.department || '',
       busId: student.busId || '',
       stopId: student.stopId || '',
-      annualFee: student.resolvedAnnualFee ?? 0,
+      annualFee: oldFee,
       paidAmount: student.resolvedPaidAmount ?? 0,
+      feeAdjustmentNote: student.feeAdjustmentNote || '',
       status: student.status || USER_STATUS.ACTIVE,
     });
+    setProRataForm({
+      enabled: false,
+      oldAnnualFee: oldFee,
+      newStopAnnualFee: oldFee,
+      monthsUsed: estMonths,
+      totalMonths: 12,
+    });
+  };
+
+  const applyProRataValues = (nextProRata) => {
+    const calc = computeProRataAnnualFee({
+      oldAnnualFee: nextProRata.oldAnnualFee,
+      newAnnualFee: nextProRata.newStopAnnualFee,
+      monthsUsed: nextProRata.monthsUsed,
+      totalMonths: nextProRata.totalMonths,
+      paidAmount: form.paidAmount,
+    });
+    setForm((p) => ({
+      ...p,
+      annualFee: calc.adjustedAnnualFee,
+      feeAdjustmentNote: calc.note || '',
+    }));
   };
 
   const handleStopChangeInForm = (stopId) => {
     const chosenStop = availableStopsForForm.find((sp) => sp.id === stopId);
+    const newStopFee =
+      chosenStop?.annualFee !== undefined ? Number(chosenStop.annualFee) : Number(form.annualFee) || 0;
+    const oldFee = editingStudent?.resolvedAnnualFee || 0;
+    const changedFromPrevStop = Boolean(
+      editingStudent?.stopId && editingStudent.stopId !== stopId && oldFee > 0
+    );
+
+    if (changedFromPrevStop) {
+      const nextProRata = {
+        ...proRataForm,
+        enabled: true,
+        oldAnnualFee: oldFee,
+        newStopAnnualFee: newStopFee,
+      };
+      setProRataForm(nextProRata);
+      const calc = computeProRataAnnualFee({
+        oldAnnualFee: nextProRata.oldAnnualFee,
+        newAnnualFee: newStopFee,
+        monthsUsed: nextProRata.monthsUsed,
+        totalMonths: nextProRata.totalMonths,
+        paidAmount: form.paidAmount,
+      });
+      setForm((p) => ({
+        ...p,
+        stopId,
+        annualFee: nextProRata.monthsUsed > 0 ? calc.adjustedAnnualFee : newStopFee,
+        feeAdjustmentNote: nextProRata.monthsUsed > 0 ? calc.note || '' : '',
+      }));
+      return;
+    }
+
     setForm((p) => ({
       ...p,
       stopId,
-      annualFee:
-        chosenStop?.annualFee !== undefined ? Number(chosenStop.annualFee) : p.annualFee,
+      annualFee: newStopFee,
+      feeAdjustmentNote: '',
     }));
+    setProRataForm((pr) => ({ ...pr, newStopAnnualFee: newStopFee }));
   };
 
   const handleSave = async (e) => {
@@ -212,7 +300,13 @@ export default function StudentManagementSection({
     if (!editingStudent) return;
     setSaving(true);
     try {
-      await updateStudentAssignment(editingStudent.uid, form);
+      const stopChanged =
+        editingStudent.busId !== form.busId || editingStudent.stopId !== form.stopId;
+      await updateStudentAssignment(editingStudent.uid, {
+        ...form,
+        stopChanged,
+        existingStopAssignedAt: editingStudent.stopAssignedAt || null,
+      });
       toast.success(`Commuter ${form.rollNumber.toUpperCase()} updated.`);
       setEditingStudent(null);
     } catch (err) {
@@ -347,10 +441,28 @@ export default function StudentManagementSection({
     ];
   }, [reviewRoadRoute.positions, reviewRoadRoute.isRoadRouted]);
 
+  const reviewExistingStudent = reviewingRequest
+    ? enrichedStudents.find((s) => s.uid === reviewingRequest.studentId) || null
+    : null;
+
+  const reviewProRataPreview = useMemo(() => {
+    if (!reviewExistingStudent || Number(reviewExistingStudent.resolvedAnnualFee || 0) <= 0) {
+      return null;
+    }
+    return computeProRataAnnualFee({
+      oldAnnualFee: reviewExistingStudent.resolvedAnnualFee,
+      newAnnualFee: reviewForm.annualFee,
+      monthsUsed: reviewForm.monthsUsed,
+      totalMonths: reviewForm.totalMonths,
+      paidAmount: reviewExistingStudent.resolvedPaidAmount || 0,
+    });
+  }, [reviewExistingStudent, reviewForm.annualFee, reviewForm.monthsUsed, reviewForm.totalMonths]);
+
   const openRequestReview = (req) => {
     const bus = busMap[req.busId] || null;
     const route = bus?.routeId ? routeMap[bus.routeId] || null : null;
     const existingStops = route?.orderedStops || [];
+    const existingSt = enrichedStudents.find((s) => s.uid === req.studentId) || null;
     const autoIndex = findNearestRouteInsertIndex(
       existingStops,
       collegeSettings,
@@ -362,11 +474,16 @@ export default function StudentManagementSection({
       collegeSettings,
       feeSettings
     );
+    const estMonths = existingSt?.stopAssignedAt
+      ? estimateMonthsSince(existingSt.stopAssignedAt)
+      : 0;
     setReviewingRequest(req);
     setReviewForm({
       stopName: req.stopName || '',
       insertIndex: autoIndex,
       annualFee: estFee,
+      monthsUsed: estMonths,
+      totalMonths: 12,
       rejectionReason: '',
     });
   };
@@ -380,6 +497,9 @@ export default function StudentManagementSection({
     setReviewBusy(true);
     try {
       const existingStudent = students.find((s) => s.uid === reviewingRequest.studentId) || null;
+      const shouldProRata = Boolean(
+        reviewProRataPreview && Number(reviewForm.monthsUsed) > 0
+      );
       await approveCustomStopRequest({
         request: reviewingRequest,
         route: reviewRoute,
@@ -390,6 +510,8 @@ export default function StudentManagementSection({
         insertIndex: Number(reviewForm.insertIndex),
         customStopName: reviewForm.stopName,
         customFee: reviewForm.annualFee,
+        adjustedAnnualFee: shouldProRata ? reviewProRataPreview.adjustedAnnualFee : reviewForm.annualFee,
+        feeAdjustmentNote: shouldProRata ? reviewProRataPreview.note : null,
       });
       toast.success(
         `Approved "${reviewForm.stopName}"! Added to ${reviewRoute.name} and assigned to ${reviewingRequest.studentName}.`
@@ -702,13 +824,24 @@ export default function StudentManagementSection({
                         </p>
                         <p
                           className={`text-[11px] font-medium ${
-                            st.pendingAmount > 0 ? 'text-[#DC2626]' : 'text-[#16A34A]'
+                            st.creditAmount > 0
+                              ? 'text-[#2563EB]'
+                              : st.pendingAmount > 0
+                              ? 'text-[#DC2626]'
+                              : 'text-[#16A34A]'
                           }`}
                         >
-                          {st.pendingAmount > 0
+                          {st.creditAmount > 0
+                            ? `Paid • Credit: ${formatCurrencyINR(st.creditAmount)}`
+                            : st.pendingAmount > 0
                             ? `Pending: ${formatCurrencyINR(st.pendingAmount)}`
                             : 'Fully Paid'}
                         </p>
+                        {st.feeAdjustmentNote && (
+                          <p className="mt-0.5 max-w-[200px] truncate text-[10px] text-slate-500" title={st.feeAdjustmentNote}>
+                            {st.feeAdjustmentNote}
+                          </p>
+                        )}
                       </td>
                       <td className="px-5 py-3.5">
                         <StatusIndicator status={st.status} />
@@ -861,6 +994,147 @@ export default function StudentManagementSection({
             </div>
           </div>
 
+          {/* Mid-Year Stop Transfer / Pro-Rata Calculator */}
+          <div className="space-y-3 rounded-xl border border-blue-200 bg-blue-50/50 p-3.5 text-xs">
+            <label className="flex cursor-pointer items-center justify-between gap-2">
+              <div>
+                <p className="font-bold text-[#0F172A]">
+                  Mid-Year Stop Change / Pro-Rata Fee Transfer
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Adjust annual fee fairly when a commuter moves to a nearer or farther stop after riding prior months.
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={proRataForm.enabled}
+                onChange={(e) => {
+                  const enabled = e.target.checked;
+                  const next = { ...proRataForm, enabled };
+                  setProRataForm(next);
+                  if (enabled && next.monthsUsed > 0) applyProRataValues(next);
+                }}
+                className="h-4 w-4 rounded border-slate-300 text-[#2563EB]"
+              />
+            </label>
+
+            {proRataForm.enabled && editProRataPreview && (
+              <div className="space-y-3 border-t border-blue-200/80 pt-3">
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      Old Stop Fee (₹/yr)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={proRataForm.oldAnnualFee}
+                      onChange={(e) => {
+                        const next = { ...proRataForm, oldAnnualFee: e.target.value };
+                        setProRataForm(next);
+                        applyProRataValues(next);
+                      }}
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      New Stop Fee (₹/yr)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={proRataForm.newStopAnnualFee}
+                      onChange={(e) => {
+                        const next = { ...proRataForm, newStopAnnualFee: e.target.value };
+                        setProRataForm(next);
+                        applyProRataValues(next);
+                      }}
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      Months Travelled
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={proRataForm.totalMonths}
+                      value={proRataForm.monthsUsed}
+                      onChange={(e) => {
+                        const next = { ...proRataForm, monthsUsed: e.target.value };
+                        setProRataForm(next);
+                        applyProRataValues(next);
+                      }}
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-xs focus:border-[#2563EB] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600">
+                      Pass Duration
+                    </label>
+                    <select
+                      value={proRataForm.totalMonths}
+                      onChange={(e) => {
+                        const next = { ...proRataForm, totalMonths: Number(e.target.value) };
+                        setProRataForm(next);
+                        applyProRataValues(next);
+                      }}
+                      className="h-9 w-full rounded-lg border border-slate-300 bg-white px-2 text-xs focus:border-[#2563EB] focus:outline-none"
+                    >
+                      <option value={12}>12 Months</option>
+                      <option value={10}>10 Months</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {[0, 1, 2, 3, 4, 6].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        const next = { ...proRataForm, monthsUsed: m };
+                        setProRataForm(next);
+                        applyProRataValues(next);
+                      }}
+                      className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                        Number(proRataForm.monthsUsed) === m
+                          ? 'border-[#2563EB] bg-[#2563EB] text-white'
+                          : 'border-slate-300 bg-white text-slate-600 hover:bg-slate-50'
+                      }`}
+                    >
+                      {m} mo
+                    </button>
+                  ))}
+                </div>
+
+                <div className="rounded-lg border border-white bg-white/90 p-2.5 text-[11px] space-y-1">
+                  <p className="text-slate-600">
+                    Used ({editProRataPreview.monthsUsed}/{editProRataPreview.totalMonths} mo):{' '}
+                    <strong>{formatCurrencyINR(editProRataPreview.usedCharge)}</strong> + Remaining (
+                    {editProRataPreview.remainingMonths}/{editProRataPreview.totalMonths} mo):{' '}
+                    <strong>{formatCurrencyINR(editProRataPreview.remainingCharge)}</strong>
+                  </p>
+                  <p className="font-bold text-[#0F172A]">
+                    Adjusted Annual Total: {formatCurrencyINR(editProRataPreview.adjustedAnnualFee)}
+                    {' • '}Paid: {formatCurrencyINR(editProRataPreview.paidAmount)}
+                  </p>
+                  {editProRataPreview.creditRefund > 0 ? (
+                    <p className="font-bold text-[#16A34A]">
+                      Excess Paid (Credit / Refundable): {formatCurrencyINR(editProRataPreview.creditRefund)}
+                    </p>
+                  ) : (
+                    <p className="font-bold text-[#DC2626]">
+                      Remaining / Extra Due: {formatCurrencyINR(editProRataPreview.additionalDue)}
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -996,6 +1270,51 @@ export default function StudentManagementSection({
                 />
               </div>
             </div>
+
+            {reviewExistingStudent && Number(reviewExistingStudent.resolvedAnnualFee || 0) > 0 && (
+              <div className="space-y-2.5 rounded-xl border border-blue-200 bg-blue-50/60 p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-bold text-[#0F172A]">
+                      Commuter Stop Transfer — Pro-Rata Adjustment
+                    </p>
+                    <p className="text-[11px] text-slate-600">
+                      Previous Fee: <strong>{formatCurrencyINR(reviewExistingStudent.resolvedAnnualFee)}</strong>{' '}
+                      • Already Paid: <strong>{formatCurrencyINR(reviewExistingStudent.resolvedPaidAmount)}</strong>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label className="text-[11px] font-semibold text-slate-700">
+                      Months travelled on old stop:
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={11}
+                      value={reviewForm.monthsUsed}
+                      onChange={(e) =>
+                        setReviewForm((p) => ({ ...p, monthsUsed: Number(e.target.value) }))
+                      }
+                      className="h-8 w-16 rounded-lg border border-slate-300 bg-white px-2 text-xs focus:border-[#2563EB] focus:outline-none"
+                    />
+                  </div>
+                </div>
+                {reviewProRataPreview && Number(reviewForm.monthsUsed) > 0 && (
+                  <p className="rounded-lg bg-white px-2.5 py-1.5 text-[11px] text-slate-700">
+                    {reviewProRataPreview.note} →{' '}
+                    {reviewProRataPreview.creditRefund > 0 ? (
+                      <strong className="text-[#16A34A]">
+                        Credit / Refund: {formatCurrencyINR(reviewProRataPreview.creditRefund)}
+                      </strong>
+                    ) : (
+                      <strong className="text-[#DC2626]">
+                        Balance Due: {formatCurrencyINR(reviewProRataPreview.additionalDue)}
+                      </strong>
+                    )}
+                  </p>
+                )}
+              </div>
+            )}
 
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">

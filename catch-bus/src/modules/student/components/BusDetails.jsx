@@ -251,7 +251,10 @@ export default function BusDetails({
                   : Number(assignedStop?.annualFee || 0);
               const paid = Math.max(0, Number(studentRecord?.paidAmount || 0));
               const pending = Math.max(0, fee - paid);
-              return pending > 0
+              const credit = Math.max(0, paid - fee);
+              return credit > 0
+                ? `${formatCurrencyINR(fee)} (Paid • Credit: ${formatCurrencyINR(credit)})`
+                : pending > 0
                 ? `${formatCurrencyINR(fee)} (${formatCurrencyINR(pending)} pending)`
                 : `${formatCurrencyINR(fee)} (Paid)`;
             })()}

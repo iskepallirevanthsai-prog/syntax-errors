@@ -1,4 +1,4 @@
-import { onValue, ref, remove, serverTimestamp, set, update } from 'firebase/database';
+import { get, onValue, ref, remove, serverTimestamp, set, update } from 'firebase/database';
 import { db } from '../../../config/firebase';
 import {
   BUS_STATUS,
@@ -7,7 +7,11 @@ import {
   USER_STATUS,
   WAITING_STATUS,
 } from '../../../utils/constants';
-import { normalizeStops } from '../../../utils/formatters';
+import {
+  computeProRataAnnualFee,
+  estimateMonthsSince,
+  normalizeStops,
+} from '../../../utils/formatters';
 
 function ensureDb() {
   if (!db) throw new Error('Firebase Realtime Database is not configured.');
@@ -150,17 +154,56 @@ export async function saveStudentSelection({
     throw new Error('Selected boarding stop does not belong to the chosen bus route.');
   }
 
-  await update(ref(database), {
+  // Compute pro-rata adjusted annual fee automatically if switching stops after riding prior months
+  let prevRecord = null;
+  try {
+    const snap = await get(ref(database, `students/${uid}`));
+    if (snap.exists()) prevRecord = snap.val();
+  } catch {
+    prevRecord = null;
+  }
+
+  const newStopFee = Math.max(0, Number(validStop.annualFee) || 0);
+  let resolvedAnnualFee = newStopFee;
+  let adjustmentNote = prevRecord?.feeAdjustmentNote || null;
+  const isStopChanged = Boolean(prevRecord?.stopId && prevRecord.stopId !== validStop.id);
+
+  if (isStopChanged && Number(prevRecord?.annualFee) > 0) {
+    const monthsUsed = prevRecord?.stopAssignedAt
+      ? estimateMonthsSince(prevRecord.stopAssignedAt)
+      : 0;
+    if (monthsUsed > 0) {
+      const proRata = computeProRataAnnualFee({
+        oldAnnualFee: prevRecord.annualFee,
+        newAnnualFee: newStopFee,
+        monthsUsed,
+        totalMonths: 12,
+        paidAmount: prevRecord.paidAmount || 0,
+      });
+      resolvedAnnualFee = proRata.adjustedAnnualFee;
+      adjustmentNote = proRata.note;
+    } else {
+      resolvedAnnualFee = newStopFee;
+      adjustmentNote = null;
+    }
+  }
+
+  const updates = {
     [`students/${uid}/name`]: cleanName,
     [`students/${uid}/rollNumber`]: cleanRoll,
     [`students/${uid}/passengerType`]: cleanType,
     [`students/${uid}/department`]: cleanDept || null,
     [`students/${uid}/busId`]: targetBus.id,
     [`students/${uid}/stopId`]: validStop.id,
-    [`students/${uid}/annualFee`]: Math.max(0, Number(validStop.annualFee) || 0),
+    [`students/${uid}/annualFee`]: resolvedAnnualFee,
+    [`students/${uid}/feeAdjustmentNote`]: adjustmentNote,
+    [`students/${uid}/stopAssignedAt`]:
+      isStopChanged || !prevRecord?.stopAssignedAt ? Date.now() : prevRecord.stopAssignedAt,
     [`students/${uid}/status`]: existingStatus || USER_STATUS.ACTIVE,
     [`users/${uid}/name`]: cleanName,
-  });
+  };
+
+  await update(ref(database), updates);
 }
 
 export async function updateMyWaitingStatus({

@@ -26,6 +26,7 @@ export async function updateStudentAssignment(uid, data) {
   const nextStatus = data.status || USER_STATUS.ACTIVE;
   const annualFee = Math.max(0, Number(data.annualFee) || 0);
   const paidAmount = Math.max(0, Number(data.paidAmount) || 0);
+  const creditAmount = Math.max(0, paidAmount - annualFee);
   const feeStatus =
     annualFee > 0 && paidAmount >= annualFee
       ? 'paid'
@@ -43,7 +44,13 @@ export async function updateStudentAssignment(uid, data) {
     [`students/${uid}/stopId`]: data.busId ? data.stopId || null : null,
     [`students/${uid}/annualFee`]: annualFee,
     [`students/${uid}/paidAmount`]: paidAmount,
+    [`students/${uid}/creditAmount`]: creditAmount > 0 ? creditAmount : null,
     [`students/${uid}/feeStatus`]: feeStatus,
+    [`students/${uid}/feeAdjustmentNote`]: data.feeAdjustmentNote || null,
+    [`students/${uid}/stopAssignedAt`]:
+      data.stopChanged || !data.existingStopAssignedAt
+        ? Date.now()
+        : data.existingStopAssignedAt,
     [`students/${uid}/status`]: nextStatus,
     [`users/${uid}/name`]: data.name.trim(),
     [`users/${uid}/status`]: nextStatus,

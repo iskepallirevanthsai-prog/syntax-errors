@@ -37,6 +37,7 @@ export default function StudentProfile({
       : Number(assignedStop?.annualFee || 0);
   const paidAmount = Math.max(0, Number(studentRecord?.paidAmount || 0));
   const pendingAmount = Math.max(0, annualFee - paidAmount);
+  const creditAmount = Math.max(0, paidAmount - annualFee);
 
   return (
     <div className="space-y-4">
@@ -163,16 +164,27 @@ export default function StudentProfile({
                   </p>
                 </div>
                 <div className="rounded-lg bg-white p-2">
-                  <p className="text-[10px] text-slate-500">Pending</p>
+                  <p className="text-[10px] text-slate-500">
+                    {creditAmount > 0 ? 'Credit / Refund' : 'Pending'}
+                  </p>
                   <p
                     className={`text-sm font-bold ${
-                      pendingAmount > 0 ? 'text-[#DC2626]' : 'text-[#16A34A]'
+                      creditAmount > 0
+                        ? 'text-[#2563EB]'
+                        : pendingAmount > 0
+                        ? 'text-[#DC2626]'
+                        : 'text-[#16A34A]'
                     }`}
                   >
-                    {formatCurrencyINR(pendingAmount)}
+                    {formatCurrencyINR(creditAmount > 0 ? creditAmount : pendingAmount)}
                   </p>
                 </div>
               </div>
+              {studentRecord?.feeAdjustmentNote && (
+                <p className="mt-2 rounded-lg bg-white/80 px-2.5 py-1.5 text-[11px] text-slate-600">
+                  {studentRecord.feeAdjustmentNote}
+                </p>
+              )}
             </div>
           </div>
 

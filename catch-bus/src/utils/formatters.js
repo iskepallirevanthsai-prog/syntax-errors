@@ -207,3 +207,58 @@ export function formatShortDate(offsetDays = 0) {
   }).format(date);
 }
 
+/**
+ * Estimate full 30-day months elapsed since a timestamp (clamped 0..11).
+ */
+export function estimateMonthsSince(timestampMs, nowMs = Date.now()) {
+  const ts = Number(timestampMs);
+  if (!Number.isFinite(ts) || ts <= 0 || ts > nowMs) return 0;
+  return Math.max(0, Math.min(11, Math.floor((nowMs - ts) / (30 * 86_400_000))));
+}
+
+/**
+ * Calculate pro-rata annual transport fee when a commuter switches to a nearer/farther stop mid-year.
+ */
+export function computeProRataAnnualFee({
+  oldAnnualFee = 0,
+  newAnnualFee = 0,
+  monthsUsed = 0,
+  totalMonths = 12,
+  paidAmount = 0,
+}) {
+  const M = Math.max(1, Number(totalMonths) || 12);
+  const m = Math.max(0, Math.min(M, Number(monthsUsed) || 0));
+  const rem = M - m;
+  const oldFee = Math.max(0, Number(oldAnnualFee) || 0);
+  const newFee = Math.max(0, Number(newAnnualFee) || 0);
+  const paid = Math.max(0, Number(paidAmount) || 0);
+
+  const usedCharge = Math.round((oldFee * m) / M);
+  const remainingCharge = Math.round((newFee * rem) / M);
+  const adjustedAnnualFee = usedCharge + remainingCharge;
+  const additionalDue = Math.max(0, adjustedAnnualFee - paid);
+  const creditRefund = Math.max(0, paid - adjustedAnnualFee);
+
+  const note =
+    m > 0
+      ? `Pro-rata (${m}/${M} mo @ ${formatCurrencyINR(oldFee)} + ${rem}/${M} mo @ ${formatCurrencyINR(
+          newFee
+        )}) = ${formatCurrencyINR(adjustedAnnualFee)}`
+      : null;
+
+  return {
+    monthsUsed: m,
+    remainingMonths: rem,
+    totalMonths: M,
+    oldAnnualFee: oldFee,
+    newAnnualFee: newFee,
+    usedCharge,
+    remainingCharge,
+    adjustedAnnualFee,
+    paidAmount: paid,
+    additionalDue,
+    creditRefund,
+    note,
+  };
+}
+

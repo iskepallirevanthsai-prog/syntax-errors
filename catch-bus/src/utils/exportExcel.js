@@ -23,7 +23,9 @@ export function exportCommuterLogToExcel(rows = [], filenamePrefix = 'catch-bus-
     'Annual Fee (INR)',
     'Paid Amount (INR)',
     'Pending Balance (INR)',
+    'Credit / Refundable (INR)',
     'Fee Status',
+    'Adjustment Note',
     'Account Status',
   ];
 
@@ -50,11 +52,15 @@ export function exportCommuterLogToExcel(rows = [], filenamePrefix = 'catch-bus-
         r.resolvedAnnualFee ?? 0,
         r.resolvedPaidAmount ?? 0,
         r.pendingAmount ?? 0,
-        r.pendingAmount > 0
+        r.creditAmount ?? 0,
+        r.creditAmount > 0
+          ? 'Paid (Credit Due)'
+          : r.pendingAmount > 0
           ? r.resolvedPaidAmount > 0
             ? 'Partial'
             : 'Pending'
           : 'Paid',
+        r.feeAdjustmentNote || '',
         r.status || 'active',
       ];
       return `<tr>${cells
