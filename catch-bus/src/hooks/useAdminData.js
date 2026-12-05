@@ -118,8 +118,13 @@ export function useAdminData() {
         setCollegeSettings(data);
         if (settledCount < totalStreams) markSettled();
       }, handleError),
-      subscribeFeeSettings(setFeeSettings, handleError),
-      subscribeAllStopRequests(setStopRequests, handleError),
+      subscribeFeeSettings(setFeeSettings, (err) => {
+        console.warn('[Admin FeeSettings RTDB Notice]', err?.message || err);
+      }),
+      subscribeAllStopRequests(setStopRequests, (err) => {
+        console.warn('[Admin StopRequests RTDB Notice]', err?.message || err);
+        setStopRequests([]);
+      }),
     ];
 
     return () => {

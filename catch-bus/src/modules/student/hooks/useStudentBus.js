@@ -60,7 +60,10 @@ export function useStudentBus() {
         markSettled();
       }, handleErr),
       subscribeCollegeSettingsForStudent(setCollege, handleErr),
-      subscribeMyStopRequest(user.uid, setStopRequest, handleErr),
+      subscribeMyStopRequest(user.uid, setStopRequest, (err) => {
+        console.warn('[Student StopRequest RTDB Notice]', err?.message || err);
+        setStopRequest(null);
+      }),
     ];
 
     return () => {
