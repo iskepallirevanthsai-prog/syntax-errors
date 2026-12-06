@@ -62,7 +62,7 @@ export async function saveRoute(routeId, payload, collegeSettings, feeSettings =
     name: payload.name.trim(),
     origin: payload.origin.trim(),
     destination: campusDestination,
-    departureTime: payload.departureTime || '07:15',
+    departureTime: payload.stops?.[0]?.scheduledTime || payload.departureTime || '07:15',
     status: payload.status || ROUTE_STATUS.ACTIVE,
     stops: stopsMap,
   };

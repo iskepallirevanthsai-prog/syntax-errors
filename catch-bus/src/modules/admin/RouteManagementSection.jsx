@@ -34,6 +34,8 @@ import {
   computeStopTimesFromOrigin,
   estimateHopMinutes,
   formatCurrencyINR,
+  parseTimeToMinutes,
+  recalculateStopTimesFromFirstStop,
   slugifyId,
 } from '../../utils/formatters';
 import { reverseGeocodeLocation } from '../../utils/geocode';
@@ -247,14 +249,29 @@ export default function RouteManagementSection({
       order: editingStopIndex !== null ? editingStopIndex + 1 : draft.stops.length + 1,
     };
 
-    const nextStops =
+    const isFirstStopEdit = editingStopIndex === 0;
+    const isAddingFirstStop = editingStopIndex === null && draft.stops.length === 0;
+    const prevFirstTime = draft.stops[0]?.scheduledTime || draft.departureTime || '07:15';
+
+    const rawNextStops =
       editingStopIndex !== null
         ? draft.stops.map((s, idx) => (idx === editingStopIndex ? newStop : s))
         : [...draft.stops, newStop];
-    const nextPreviewTime = addMinutesToTime(computedTime, 5);
+
+    const nextStops = isFirstStopEdit
+      ? recalculateStopTimesFromFirstStop(rawNextStops, computedTime, prevFirstTime)
+      : rawNextStops;
+
+    const lastUpdatedTime =
+      nextStops[nextStops.length - 1]?.scheduledTime || computedTime;
+    const nextPreviewTime = addMinutesToTime(
+      isFirstStopEdit ? lastUpdatedTime : computedTime,
+      5
+    );
 
     setDraft((prev) => ({
       ...prev,
+      departureTime: isFirstStopEdit || isAddingFirstStop ? computedTime : prev.departureTime,
       stops: nextStops,
     }));
     setEditingStopIndex(null);
@@ -265,8 +282,38 @@ export default function RouteManagementSection({
       latitude: '',
       longitude: '',
     });
-    if (editingStopIndex !== null) {
+    if (isFirstStopEdit && nextStops.length > 1) {
+      toast.success(
+        `Updated Stop #1 (${computedTime}) & recalculated all ${nextStops.length - 1} following stop timings.`
+      );
+    } else if (editingStopIndex !== null) {
       toast.success(`Updated Stop #${editingStopIndex + 1}: ${newStop.name}`);
+    }
+  };
+
+  const handleInlineStopTimeChange = (idx, nextTime) => {
+    if (parseTimeToMinutes(nextTime) === null) return;
+
+    setDraft((prev) => {
+      if (idx === 0) {
+        const prevFirstTime = prev.stops[0]?.scheduledTime || prev.departureTime || '07:15';
+        return {
+          ...prev,
+          departureTime: nextTime,
+          stops: recalculateStopTimesFromFirstStop(prev.stops, nextTime, prevFirstTime),
+        };
+      }
+
+      return {
+        ...prev,
+        stops: prev.stops.map((s, sIdx) =>
+          sIdx === idx ? { ...s, scheduledTime: nextTime } : s
+        ),
+      };
+    });
+
+    if (editingStopIndex === idx) {
+      setStopDraft((prev) => ({ ...prev, scheduledTime: nextTime }));
     }
   };
 
@@ -307,11 +354,15 @@ export default function RouteManagementSection({
   };
 
   const handleRecalculateTimes = () => {
-    setDraft((prev) => ({
-      ...prev,
-      stops: computeStopTimesFromOrigin(prev.departureTime, prev.stops),
-    }));
-    toast.success('Stop pickup times recalculated from origin departure.');
+    setDraft((prev) => {
+      const firstTime = prev.stops[0]?.scheduledTime || prev.departureTime || '07:15';
+      return {
+        ...prev,
+        departureTime: firstTime,
+        stops: computeStopTimesFromOrigin(firstTime, prev.stops),
+      };
+    });
+    toast.success('Stop pickup times recalculated by route distance from Stop #1.');
   };
 
   const handleRecalculateFees = () => {
@@ -513,11 +564,24 @@ export default function RouteManagementSection({
                       value={draft.departureTime}
                       onChange={(e) => {
                         const nextDep = e.target.value;
-                        setDraft((p) => ({
-                          ...p,
-                          departureTime: nextDep,
-                          stops: computeStopTimesFromOrigin(nextDep, p.stops),
-                        }));
+                        setDraft((p) => {
+                          if (parseTimeToMinutes(nextDep) === null) {
+                            return { ...p, departureTime: nextDep };
+                          }
+                          const prevFirst = p.stops[0]?.scheduledTime || p.departureTime;
+                          return {
+                            ...p,
+                            departureTime: nextDep,
+                            stops: recalculateStopTimesFromFirstStop(p.stops, nextDep, prevFirst),
+                          };
+                        });
+                        if (
+                          parseTimeToMinutes(nextDep) !== null &&
+                          ((draft.stops.length === 0 && editingStopIndex === null) ||
+                            editingStopIndex === 0)
+                        ) {
+                          setStopDraft((p) => ({ ...p, scheduledTime: nextDep }));
+                        }
                       }}
                       className="h-9 w-full rounded-lg border border-slate-300 px-3 text-sm focus:border-[#2563EB] focus:outline-none"
                     />
@@ -696,16 +760,38 @@ export default function RouteManagementSection({
                           key={stop.id || idx}
                           className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs"
                         >
-                          <div className="min-w-0">
-                            <p className="truncate font-semibold text-[#0F172A]">
-                              #{idx + 1} {stop.name}
-                            </p>
-                            <p className="text-[11px] text-slate-500">
-                              {stop.scheduledTime} •{' '}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <p className="truncate font-semibold text-[#0F172A]">
+                                #{idx + 1} {stop.name}
+                              </p>
+                              {idx === 0 && draft.stops.length > 1 && (
+                                <span
+                                  className="shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-[9px] font-semibold text-[#2563EB]"
+                                  title="Changing Stop #1 time automatically shifts all following stops"
+                                >
+                                  Shifts all
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                              <input
+                                type="time"
+                                value={stop.scheduledTime || '07:15'}
+                                onChange={(e) =>
+                                  handleInlineStopTimeChange(idx, e.target.value)
+                                }
+                                title={
+                                  idx === 0
+                                    ? 'Change Stop #1 timing to recalculate all stops automatically'
+                                    : 'Stop scheduled pickup time'
+                                }
+                                className="h-6 rounded border border-slate-200 bg-slate-50 px-1.5 text-[11px] font-semibold text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                              />
                               <span className="font-semibold text-[#16A34A]">
                                 {formatCurrencyINR(stop.annualFee || 0)}/yr
                               </span>
-                            </p>
+                            </div>
                           </div>
                           <div className="flex shrink-0 items-center gap-1">
                             <button

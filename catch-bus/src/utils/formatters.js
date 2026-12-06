@@ -100,6 +100,20 @@ export function slugifyId(prefix, label = '') {
 }
 
 /**
+ * Parse a 24h "HH:mm" string into total minutes since midnight, or null if invalid.
+ */
+export function parseTimeToMinutes(hhmm) {
+  if (!hhmm || !/^\d{1,2}:\d{2}$/.test(String(hhmm).trim())) return null;
+  const [hRaw, mRaw] = String(hhmm).trim().split(':');
+  const h = Number(hRaw);
+  const m = Number(mRaw);
+  if (!Number.isInteger(h) || !Number.isInteger(m) || h < 0 || h > 23 || m < 0 || m > 59) {
+    return null;
+  }
+  return h * 60 + m;
+}
+
+/**
  * Add minutes to a 24h "HH:mm" string, wrapping cleanly across midnight.
  */
 export function addMinutesToTime(hhmm = '07:15', minutesToAdd = 0) {
@@ -119,6 +133,76 @@ export function estimateHopMinutes(lat1, lon1, lat2, lon2) {
   const distKm = calculateDistanceKm(lat1, lon1, lat2, lon2);
   if (!Number.isFinite(distKm)) return 5;
   return Math.max(2, Math.round(((distKm * 1.25) / 28) * 60) + 2);
+}
+
+/**
+ * Recalculate all stop timings when the 1st stop's time changes:
+ * preserves existing inter-stop time intervals via delta shift when stops are monotonically
+ * ordered, and falls back to road/distance hop estimation for any stop without a valid forward time.
+ */
+export function recalculateStopTimesFromFirstStop(
+  stops = [],
+  nextFirstTime = '07:15',
+  prevFirstTime = null
+) {
+  if (!Array.isArray(stops) || stops.length === 0) return [];
+
+  const cleanNextFirst = parseTimeToMinutes(nextFirstTime) !== null
+    ? nextFirstTime
+    : stops[0]?.scheduledTime || '07:15';
+  const baselinePrevFirst = prevFirstTime || stops[0]?.scheduledTime || cleanNextFirst;
+
+  const nextFirstMins = parseTimeToMinutes(cleanNextFirst);
+  const prevFirstMins = parseTimeToMinutes(baselinePrevFirst);
+  const hasValidDelta = nextFirstMins !== null && prevFirstMins !== null;
+  const deltaMinutes = hasValidDelta ? nextFirstMins - prevFirstMins : 0;
+
+  const updated = [];
+  for (let idx = 0; idx < stops.length; idx += 1) {
+    const stop = stops[idx];
+    if (idx === 0) {
+      updated.push({
+        ...stop,
+        order: 1,
+        scheduledTime: cleanNextFirst,
+      });
+      continue;
+    }
+
+    const prevUpdated = updated[idx - 1];
+    const currentStopMins = parseTimeToMinutes(stop.scheduledTime);
+    const prevOriginalStopMins =
+      idx === 1
+        ? prevFirstMins
+        : parseTimeToMinutes(stops[idx - 1]?.scheduledTime);
+
+    const hadReasonableGap =
+      hasValidDelta &&
+      currentStopMins !== null &&
+      prevOriginalStopMins !== null &&
+      currentStopMins > prevOriginalStopMins;
+
+    let nextStopTime;
+    if (hadReasonableGap) {
+      nextStopTime = addMinutesToTime(stop.scheduledTime, deltaMinutes);
+    } else {
+      const hopMins = estimateHopMinutes(
+        Number(prevUpdated.latitude),
+        Number(prevUpdated.longitude),
+        Number(stop.latitude),
+        Number(stop.longitude)
+      );
+      nextStopTime = addMinutesToTime(prevUpdated.scheduledTime || cleanNextFirst, hopMins);
+    }
+
+    updated.push({
+      ...stop,
+      order: idx + 1,
+      scheduledTime: nextStopTime,
+    });
+  }
+
+  return updated;
 }
 
 /**
