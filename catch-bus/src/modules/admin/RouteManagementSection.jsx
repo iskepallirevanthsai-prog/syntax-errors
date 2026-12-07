@@ -3,9 +3,11 @@ import {
   ArrowDown,
   ArrowUp,
   Bus,
+  Check,
   Clock,
   Download,
   Edit2,
+  Eye,
   IndianRupee,
   Info,
   MapPin,
@@ -13,8 +15,10 @@ import {
   Power,
   PowerOff,
   Route as RouteIcon,
+  Sparkles,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
@@ -41,6 +45,7 @@ import {
 import { reverseGeocodeLocation } from '../../utils/geocode';
 import { parseGoogleMapsInput } from '../../utils/googleMaps';
 import { exportCommuterLogToExcel } from '../../utils/exportExcel';
+import { computeEasyRouteCandidates } from '../../utils/routeOptimizer';
 
 function createEmptyDraft(collegeSettings) {
   return {
@@ -77,6 +82,9 @@ export default function RouteManagementSection({
   const [saving, setSaving] = useState(false);
   const [membersModalRoute, setMembersModalRoute] = useState(null);
   const [pickerCenter, setPickerCenter] = useState(null);
+  const [easyRoutes, setEasyRoutes] = useState([]);
+  const [calculatingEasyRoutes, setCalculatingEasyRoutes] = useState(false);
+  const [previewRouteId, setPreviewRouteId] = useState(null);
 
   const selectedRoute = useMemo(
     () => routes.find((r) => r.id === selectedRouteId) || routes[0] || null,
@@ -99,7 +107,13 @@ export default function RouteManagementSection({
     return map;
   }, [routes, buses, students]);
 
+  const clearEasyPreview = () => {
+    setEasyRoutes([]);
+    setPreviewRouteId(null);
+  };
+
   const startNewRoute = () => {
+    clearEasyPreview();
     setDraft(createEmptyDraft(collegeSettings));
     setStopDraft({
       name: '',
@@ -114,6 +128,7 @@ export default function RouteManagementSection({
   };
 
   const startEditRoute = (route) => {
+    clearEasyPreview();
     setDraft({
       id: route.id,
       name: route.name || '',
@@ -274,6 +289,7 @@ export default function RouteManagementSection({
       departureTime: isFirstStopEdit || isAddingFirstStop ? computedTime : prev.departureTime,
       stops: nextStops,
     }));
+    clearEasyPreview();
     setEditingStopIndex(null);
     setStopDraft({
       name: '',
@@ -333,6 +349,7 @@ export default function RouteManagementSection({
   const moveStop = (index, direction) => {
     const nextIndex = index + direction;
     if (nextIndex < 0 || nextIndex >= draft.stops.length) return;
+    clearEasyPreview();
     setDraft((prev) => {
       const copy = [...prev.stops];
       [copy[index], copy[nextIndex]] = [copy[nextIndex], copy[index]];
@@ -344,6 +361,7 @@ export default function RouteManagementSection({
   };
 
   const removeStop = (index) => {
+    clearEasyPreview();
     setDraft((prev) => ({
       ...prev,
       stops: computeStopTimesFromOrigin(
@@ -391,6 +409,7 @@ export default function RouteManagementSection({
     try {
       const savedId = await saveRoute(draft.id, draft, collegeSettings, feeSettings);
       toast.success(`Route "${draft.name}" saved.`);
+      clearEasyPreview();
       setSelectedRouteId(savedId);
       setIsEditing(false);
     } catch (err) {
@@ -430,10 +449,101 @@ export default function RouteManagementSection({
     }
   };
 
-  const activeStops = isEditing ? draft.stops : selectedRoute?.orderedStops || [];
+  const handleCalculateEasyRoutes = async () => {
+    const sourceStops = isEditing
+      ? draft.stops
+      : selectedRoute?.orderedStops || [];
+    const sourceDep = isEditing
+      ? draft.departureTime || draft.stops[0]?.scheduledTime || '07:15'
+      : selectedRoute?.departureTime || selectedRoute?.orderedStops?.[0]?.scheduledTime || '07:15';
+
+    if (sourceStops.length === 0) {
+      toast.error('Add at least one stop before calculating easy routes.');
+      return;
+    }
+
+    setCalculatingEasyRoutes(true);
+    try {
+      const candidates = await computeEasyRouteCandidates({
+        stops: sourceStops,
+        campus: collegeSettings,
+        departureTime: sourceDep,
+      });
+      setEasyRoutes(candidates);
+      setPreviewRouteId(candidates[0]?.id || null);
+      if (candidates.length > 0) {
+        toast.success(
+          `Found ${candidates.length} route option(s) — click any option or map line to preview & select.`
+        );
+      } else {
+        toast.error('Unable to compute route options right now.');
+      }
+    } catch (err) {
+      toast.error(err?.message || 'Failed to compute easy routes.');
+    } finally {
+      setCalculatingEasyRoutes(false);
+    }
+  };
+
+  const handleSelectEasyCandidate = async (candidate) => {
+    if (!candidate) return;
+    const nextOrigin = candidate.stops[0]?.name || (isEditing ? draft.origin : selectedRoute?.origin) || '';
+    const nextDep =
+      candidate.stops[0]?.scheduledTime ||
+      (isEditing ? draft.departureTime : selectedRoute?.departureTime) ||
+      '07:15';
+
+    if (isEditing) {
+      setDraft((prev) => ({
+        ...prev,
+        origin: prev.origin.trim() ? prev.origin : nextOrigin,
+        departureTime: nextDep,
+        stops: candidate.stops.map((s, i) => ({ ...s, order: i + 1 })),
+      }));
+      clearEasyPreview();
+      toast.success(
+        `Applied "${candidate.title}" (${candidate.distanceKm} km • ${candidate.durationMin} min). Click Save to confirm.`
+      );
+      return;
+    }
+
+    if (!selectedRoute?.id) return;
+    setSaving(true);
+    try {
+      await saveRoute(
+        selectedRoute.id,
+        {
+          ...selectedRoute,
+          origin: selectedRoute.origin || nextOrigin,
+          departureTime: nextDep,
+          stops: candidate.stops.map((s, i) => ({ ...s, order: i + 1 })),
+        },
+        collegeSettings,
+        feeSettings
+      );
+      clearEasyPreview();
+      toast.success(
+        `Selected & saved "${candidate.title}" (${candidate.distanceKm} km • ${candidate.durationMin} min) for ${selectedRoute.name}.`
+      );
+    } catch (err) {
+      toast.error(err?.message || 'Unable to save selected route.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const previewCandidate = useMemo(
+    () => easyRoutes.find((r) => r.id === previewRouteId) || null,
+    [easyRoutes, previewRouteId]
+  );
+
+  const activeStops = useMemo(() => {
+    if (previewCandidate?.stops?.length) return previewCandidate.stops;
+    return isEditing ? draft.stops : selectedRoute?.orderedStops || [];
+  }, [previewCandidate, isEditing, draft.stops, selectedRoute?.orderedStops]);
 
   const routeWaypoints = useMemo(() => {
-    if (activeStops.length === 0) return [];
+    if (easyRoutes.length > 0 || activeStops.length === 0) return [];
     const pts = activeStops.map((s) => ({
       latitude: Number(s.latitude),
       longitude: Number(s.longitude),
@@ -449,11 +559,35 @@ export default function RouteManagementSection({
       });
     }
     return pts;
-  }, [activeStops, collegeSettings]);
+  }, [easyRoutes.length, activeStops, collegeSettings]);
 
   const roadRoute = useRoadRoute(routeWaypoints);
 
   const polylines = useMemo(() => {
+    if (easyRoutes.length > 0) {
+      // Render non-selected paths first (subtle dashed), then active preview path bold on top
+      const orderedPreview = [
+        ...easyRoutes.filter((r) => r.id !== previewRouteId),
+        ...easyRoutes.filter((r) => r.id === previewRouteId),
+      ];
+      return orderedPreview
+        .filter((r) => Array.isArray(r.positions) && r.positions.length >= 2)
+        .map((r) => {
+          const isSelectedPreview = r.id === previewRouteId;
+          return {
+            id: `easy-preview-${r.id}`,
+            positions: r.positions,
+            color: r.color || '#2563EB',
+            weight: isSelectedPreview ? 6 : 4,
+            opacity: isSelectedPreview ? 0.95 : 0.42,
+            dashed: !isSelectedPreview || !r.isRoadRouted,
+            isRoadRouted: r.isRoadRouted,
+            isPreviewOption: true,
+            onClick: () => setPreviewRouteId(r.id),
+          };
+        });
+    }
+
     if (roadRoute.positions.length < 2) return [];
     return [
       {
@@ -464,7 +598,7 @@ export default function RouteManagementSection({
         isRoadRouted: roadRoute.isRoadRouted,
       },
     ];
-  }, [roadRoute.positions, roadRoute.isRoadRouted]);
+  }, [easyRoutes, previewRouteId, roadRoute.positions, roadRoute.isRoadRouted]);
 
   const mapCenter = useMemo(() => {
     if (isEditing && pickerCenter) return pickerCenter;
@@ -729,7 +863,16 @@ export default function RouteManagementSection({
                       Ordered Stops ({draft.stops.length})
                     </p>
                     {draft.stops.length > 0 && (
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={handleCalculateEasyRoutes}
+                          disabled={calculatingEasyRoutes}
+                          className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-[#16A34A] hover:bg-emerald-100 disabled:opacity-50"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          {calculatingEasyRoutes ? 'Calculating...' : 'Easy Routes'}
+                        </button>
                         <button
                           type="button"
                           onClick={handleRecalculateTimes}
@@ -869,7 +1012,10 @@ export default function RouteManagementSection({
                     return (
                       <div
                         key={route.id}
-                        onClick={() => setSelectedRouteId(route.id)}
+                        onClick={() => {
+                          clearEasyPreview();
+                          setSelectedRouteId(route.id);
+                        }}
                         className={`cursor-pointer rounded-xl border p-3.5 transition-all ${
                           isSelected
                             ? 'border-[#2563EB] bg-blue-50/40 ring-2 ring-[#2563EB]/20'
@@ -970,31 +1116,161 @@ export default function RouteManagementSection({
         <Card
           className="xl:col-span-7"
           title={
-            isEditing
+            previewCandidate
+              ? `Previewing: ${previewCandidate.title}`
+              : isEditing
               ? 'Interactive Stop Picker Map'
               : selectedRoute
               ? `Route Preview: ${selectedRoute.name}`
               : 'Campus Route Map'
           }
           subtitle={
-            isEditing
+            previewCandidate
+              ? `${previewCandidate.distanceKm} km • ~${previewCandidate.durationMin} min (${previewCandidate.viaSummary})`
+              : isEditing
               ? 'Click anywhere on the map to capture location name, coordinates, time & annual fee'
               : 'Showing ordered boarding stops along the road network to college campus'
           }
+          action={
+            (isEditing ? draft.stops.length > 0 : (selectedRoute?.orderedStops?.length || 0) > 0) && (
+              <div className="flex flex-wrap items-center gap-2">
+                {easyRoutes.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={clearEasyPreview}
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Close Preview
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={easyRoutes.length > 0 ? 'secondary' : 'primary'}
+                  loading={calculatingEasyRoutes}
+                  onClick={handleCalculateEasyRoutes}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {easyRoutes.length > 0 ? 'Recalculate Options' : 'Find Easy Routes'}
+                </Button>
+              </div>
+            )
+          }
         >
           <Map
-            key={isEditing ? 'route-picker-map' : `route-preview-${selectedRoute?.id || 'none'}`}
-            heightClass="h-[560px]"
+            key={
+              easyRoutes.length > 0
+                ? `easy-preview-${isEditing ? 'edit' : selectedRoute?.id || 'none'}`
+                : isEditing
+                ? 'route-picker-map'
+                : `route-preview-${selectedRoute?.id || 'none'}`
+            }
+            heightClass="h-[520px]"
             center={mapCenter}
             zoom={13}
-            autoFit={!isEditing && activeStops.length > 0}
+            autoFit={easyRoutes.length > 0 || (!isEditing && activeStops.length > 0)}
             stops={activeStops}
             polylines={polylines}
             college={collegeSettings}
             selectedPoint={selectedPoint}
-            onMapClick={isEditing ? handleMapClick : null}
+            onMapClick={isEditing && easyRoutes.length === 0 ? handleMapClick : null}
             showSchematicBadge={polylines.length > 0}
           />
+
+          {easyRoutes.length > 0 && (
+            <div className="mt-4 space-y-2.5 border-t border-slate-100 pt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-[#0F172A]">
+                    <Sparkles className="h-3.5 w-3.5 text-[#16A34A]" />
+                    Calculated Easy Route Options ({easyRoutes.length})
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Click any option card or colored path on the map to preview stop sequence &amp; travel roads, then select the route you want.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {easyRoutes.map((cand) => {
+                  const isPreviewing = cand.id === previewRouteId;
+                  return (
+                    <div
+                      key={cand.id}
+                      onClick={() => setPreviewRouteId(cand.id)}
+                      className={`cursor-pointer rounded-xl border p-3 text-xs transition-all ${
+                        isPreviewing
+                          ? 'border-[#2563EB] bg-blue-50/50 ring-2 ring-[#2563EB]/20'
+                          : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className="h-3 w-3 shrink-0 rounded-full border border-white shadow-xs"
+                            style={{ backgroundColor: cand.color }}
+                          />
+                          <p className="truncate font-bold text-[#0F172A]">{cand.title}</p>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                          {cand.badge}
+                        </span>
+                      </div>
+
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+                        <span className="font-bold text-[#0F172A]">
+                          {cand.distanceKm} km
+                        </span>
+                        <span>• ~{cand.durationMin} min</span>
+                        {cand.savingsKm > 0 && (
+                          <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-[#16A34A]">
+                            Saves {cand.savingsKm} km
+                            {cand.savingsMin > 0 ? ` / ${cand.savingsMin}m` : ''}
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="mt-1 truncate text-[11px] text-slate-500">
+                        <strong>Path:</strong> {cand.viaSummary}
+                      </p>
+                      <p className="mt-0.5 truncate text-[10px] text-slate-400">
+                        {cand.stops.map((s) => `${s.name} (${s.scheduledTime})`).join(' → ')} → Campus
+                      </p>
+
+                      <div
+                        className="mt-2.5 flex items-center gap-2"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={isPreviewing ? 'secondary' : 'ghost'}
+                          onClick={() => setPreviewRouteId(cand.id)}
+                          className="flex-1"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          {isPreviewing ? 'Previewing' : 'Preview'}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="primary"
+                          loading={saving}
+                          onClick={() => handleSelectEasyCandidate(cand)}
+                          className="flex-1"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          {isEditing ? 'Select Route' : 'Select & Save'}
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </Card>
       </div>
 

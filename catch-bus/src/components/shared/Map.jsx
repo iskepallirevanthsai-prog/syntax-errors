@@ -294,12 +294,19 @@ export default function Map({
             <Polyline
               key={line.id}
               positions={line.positions}
+              eventHandlers={
+                line.onClick ? { click: () => line.onClick(line) } : undefined
+              }
               pathOptions={{
                 color: line.color || '#2563EB',
                 weight: line.weight || (line.isRoadRouted ? 5 : 4),
-                opacity: 0.85,
+                opacity: line.opacity ?? 0.85,
                 dashArray:
-                  line.isRoadRouted || line.dashed === false ? undefined : '8 6',
+                  line.dashed === true
+                    ? '8 6'
+                    : line.isRoadRouted || line.dashed === false
+                    ? undefined
+                    : '8 6',
               }}
             />
           ))}
@@ -469,7 +476,9 @@ export default function Map({
 
       {(showSchematicBadge || hasRoadRoute) && (
         <div className="glass-pill-3d pointer-events-none absolute bottom-3 left-3 z-[400] rounded-xl px-3 py-1 text-[11px] font-medium text-slate-700">
-          {hasRoadRoute
+          {polylines.some((p) => p.isPreviewOption)
+            ? 'Showing candidate easy routes — click a route line or option card to preview & select'
+            : hasRoadRoute
             ? 'Solid blue line = Road route (OSRM / OpenStreetMap)'
             : 'Dashed line = Schematic stop-to-stop path (road routing unavailable)'}
         </div>
