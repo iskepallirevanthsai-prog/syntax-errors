@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -172,13 +172,19 @@ export default function FeePaymentModal({
   const [showFailureTest, setShowFailureTest] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [generatedReceipt, setGeneratedReceipt] = useState(initialReceipt);
+  const prevOpenRef = useRef(false);
 
   useEffect(() => {
-    if (isOpen) {
+    const justOpened = isOpen && !prevOpenRef.current;
+    prevOpenRef.current = isOpen;
+
+    if (justOpened || (isOpen && initialReceipt)) {
       setGeneratedReceipt(initialReceipt);
       setAmount(pendingAmount || 0);
       setPaymentDetail('');
       setShowFailureTest(false);
+    } else if (!isOpen) {
+      setGeneratedReceipt(null);
     }
   }, [isOpen, initialReceipt, pendingAmount]);
 

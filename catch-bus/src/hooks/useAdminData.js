@@ -107,7 +107,10 @@ export function useAdminData() {
         setWaitingStatus(data);
         markSettled();
       }, handleError),
-      subscribeDailyAttendance(setDailyAttendance, handleError),
+      subscribeDailyAttendance(setDailyAttendance, (err) => {
+        console.warn('[Admin DailyAttendance RTDB Notice]', err?.message || err);
+        setDailyAttendance({});
+      }),
       subscribeGlobalNotifications((data) => {
         setGlobalNotifications(data);
         markSettled();

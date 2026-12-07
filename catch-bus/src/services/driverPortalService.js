@@ -155,15 +155,18 @@ export async function startBusTrip({
   latitude,
   longitude,
   trackingMode = TRACKING_MODE.SIMULATION,
+  tripDirection = 'TO_CAMPUS',
 }) {
   const database = ensureDb();
   const newTripRef = push(ref(database, `trips/${busId}`));
   const tripId = newTripRef.key;
+  const cleanDirection = tripDirection === 'FROM_CAMPUS' ? 'FROM_CAMPUS' : 'TO_CAMPUS';
 
   const updates = {
     [`trips/${busId}/${tripId}`]: {
       driverId,
       routeId: routeId || 'unassigned',
+      tripDirection: cleanDirection,
       startedAt: Date.now(),
       endedAt: null,
       status: TRIP_STATUS.ON_ROUTE,
@@ -176,6 +179,7 @@ export async function startBusTrip({
       accuracy: trackingMode === TRACKING_MODE.SIMULATION ? 10 : 25,
       currentStopIndex: 0,
       completedStopIds: null,
+      tripDirection: cleanDirection,
       tripId,
       status: TRIP_STATUS.ON_ROUTE,
       lastUpdated: serverTimestamp(),

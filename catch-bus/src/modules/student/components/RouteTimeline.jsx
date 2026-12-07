@@ -42,8 +42,13 @@ export default function RouteTimeline({
 
           {stops.map((stop, idx) => {
             const isMyStop = stop.id === assignedStopId;
-            const isPassed = isTripActive && currentStopIndex > idx;
-            const isCurrent = isTripActive && currentStopIndex === idx;
+            const isPassed = Boolean(
+              liveBus?.completedStopIds?.[stop.id] ||
+                (isTripActive &&
+                  liveBus?.tripDirection !== 'FROM_CAMPUS' &&
+                  currentStopIndex > idx)
+            );
+            const isCurrent = isTripActive && !isPassed && currentStopIndex === idx;
 
             return (
               <li key={stop.id} className="relative">

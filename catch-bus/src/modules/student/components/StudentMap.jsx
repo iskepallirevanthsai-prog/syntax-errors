@@ -81,7 +81,8 @@ export default function StudentMap({
       ...s,
       isHighlighted: assignedStop ? s.id === assignedStop.id : false,
       isCompleted: Boolean(
-        liveBus?.completedStopIds?.[s.id] || (active && idx < currentIdx)
+        liveBus?.completedStopIds?.[s.id] ||
+          (active && liveBus?.tripDirection !== 'FROM_CAMPUS' && idx < currentIdx)
       ),
     }));
   }, [route?.orderedStops, assignedStop, liveBus]);

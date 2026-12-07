@@ -189,6 +189,15 @@ export async function saveStudentSelection({
     }
   }
 
+  const existingPaid = Math.max(0, Number(prevRecord?.paidAmount || 0));
+  const nextCredit = Math.max(0, existingPaid - resolvedAnnualFee);
+  const nextFeeStatus =
+    resolvedAnnualFee > 0 && existingPaid >= resolvedAnnualFee
+      ? 'paid'
+      : existingPaid > 0
+      ? 'partial'
+      : 'pending';
+
   const todayStr = getLocalDateKey(0);
   const updates = {
     [`students/${uid}/name`]: cleanName,
@@ -206,6 +215,11 @@ export async function saveStudentSelection({
     [`students/${uid}/status`]: existingStatus || USER_STATUS.ACTIVE,
     [`users/${uid}/name`]: cleanName,
   };
+
+  if (prevRecord && (existingPaid > 0 || prevRecord.feeStatus !== undefined)) {
+    updates[`students/${uid}/feeStatus`] = nextFeeStatus;
+    updates[`students/${uid}/creditAmount`] = nextCredit > 0 ? nextCredit : null;
+  }
 
   await update(ref(database), updates);
 

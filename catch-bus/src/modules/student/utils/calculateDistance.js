@@ -101,10 +101,12 @@ export function computeArrivalEstimate({ liveBus, targetStop, studentStopIndex }
   );
 
   if (
-    typeof studentStopIndex === 'number' &&
-    studentStopIndex >= 0 &&
-    typeof liveBus.currentStopIndex === 'number' &&
-    liveBus.currentStopIndex > studentStopIndex
+    Boolean(liveBus?.completedStopIds?.[targetStop.id]) ||
+    (liveBus?.tripDirection !== 'FROM_CAMPUS' &&
+      typeof studentStopIndex === 'number' &&
+      studentStopIndex >= 0 &&
+      typeof liveBus.currentStopIndex === 'number' &&
+      liveBus.currentStopIndex > studentStopIndex)
   ) {
     return {
       status: 'STOP_PASSED',

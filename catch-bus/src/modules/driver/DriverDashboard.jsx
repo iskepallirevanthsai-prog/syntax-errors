@@ -251,6 +251,7 @@ export default function DriverDashboard() {
   }, [trips, liveBus?.tripId]);
 
   const isTripActive = Boolean(activeTrip);
+  const activeDirection = liveBus?.tripDirection || tripDirection;
 
   // Keep Screen Wake Lock & immediate GPS sync active while trip runs (works cleanly alongside music apps)
   useEffect(() => {
@@ -616,7 +617,10 @@ export default function DriverDashboard() {
         const arrivedKey = `${activeTrip.id}:${stop.id}:arrived`;
         if (!notifiedProximityRef.current.has(arrivedKey)) {
           notifiedProximityRef.current.add(arrivedKey);
-          const nextIdx = Math.min(stops.length, idx + 1);
+          const nextIdx =
+            activeDirection === 'FROM_CAMPUS'
+              ? Math.max(0, idx - 1)
+              : Math.min(stops.length, idx + 1);
           updateLiveTelemetry(assignedBusId, {
             [`completedStopIds/${stop.id}`]: true,
             currentStopIndex: nextIdx,
@@ -720,15 +724,20 @@ export default function DriverDashboard() {
     return ordered.map((s, idx) => ({
       ...s,
       isCompleted: Boolean(
-        liveBus?.completedStopIds?.[s.id] || (isTripActive && idx < currentIdx)
+        liveBus?.completedStopIds?.[s.id] ||
+          (isTripActive && activeDirection !== 'FROM_CAMPUS' && idx < currentIdx)
       ),
     }));
-  }, [route?.orderedStops, liveBus?.completedStopIds, liveBus?.currentStopIndex, isTripActive]);
+  }, [route?.orderedStops, liveBus?.completedStopIds, liveBus?.currentStopIndex, isTripActive, activeDirection]);
 
   const nextStopInfo = useMemo(() => {
-    const nextIdx = enrichedStops.findIndex((s) => !s.isCompleted);
-    if (nextIdx < 0) return null;
-    const stop = enrichedStops[nextIdx];
+    const traversal =
+      activeDirection === 'FROM_CAMPUS'
+        ? [...enrichedStops].map((s, i) => ({ s, i })).reverse()
+        : enrichedStops.map((s, i) => ({ s, i }));
+    const found = traversal.find(({ s }) => !s.isCompleted);
+    if (!found) return null;
+    const { s: stop, i: nextIdx } = found;
     const waitInfo = waitingByStop[stop.id] || { presentCount: 0, holdCount: 0, maxHoldUntil: 0 };
     const todayStop = dailyAttendanceSummary.today.byStop[stop.id] || { coming: 0, notComing: 0 };
     return {
@@ -808,7 +817,10 @@ export default function DriverDashboard() {
   const handleMarkStopCompleted = async (stop, idx) => {
     if (!assignedBusId) return;
     try {
-      const nextIdx = Math.min(enrichedStops.length, idx + 1);
+      const nextIdx =
+        activeDirection === 'FROM_CAMPUS'
+          ? Math.max(0, idx - 1)
+          : Math.min(enrichedStops.length, idx + 1);
       await updateLiveTelemetry(assignedBusId, {
         [`completedStopIds/${stop.id}`]: true,
         currentStopIndex: nextIdx,
@@ -860,6 +872,7 @@ export default function DriverDashboard() {
         latitude: startPt.latitude,
         longitude: startPt.longitude,
         trackingMode,
+        tripDirection,
       });
       const isFromCampus = tripDirection === 'FROM_CAMPUS';
       await sendDriverBusAlert({
