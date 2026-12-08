@@ -68,6 +68,7 @@
       ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
       "$busId": {
         ".read": "auth != null && (auth.token.email_verified === true || (root.child('users').child(auth.uid).child('role').val() === 'driver' && root.child('users').child(auth.uid).child('authType').val() === 'driver_id')) && root.child('users').child(auth.uid).child('status').val() === 'active'",
+        ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
         "$tripId": {
           ".write": "auth != null && root.child('users').child(auth.uid).child('status').val() === 'active' && ((auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin') || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))"
         }
@@ -86,6 +87,7 @@
         ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
         "$busId": {
           ".read": "auth != null && (auth.token.email_verified === true || (root.child('users').child(auth.uid).child('role').val() === 'driver' && root.child('users').child(auth.uid).child('authType').val() === 'driver_id')) && root.child('users').child(auth.uid).child('status').val() === 'active'",
+          ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
           "$notificationId": {
             ".write": "auth != null && root.child('users').child(auth.uid).child('status').val() === 'active' && (!newData.exists() || newData.child('senderId').val() === auth.uid) && ((auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin') || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
             ".validate": "newData.hasChildren(['senderId', 'senderRole', 'title', 'message', 'type', 'timestamp'])"
@@ -98,6 +100,7 @@
       ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
       "$busId": {
         ".read": "auth != null && root.child('users').child(auth.uid).child('status').val() === 'active' && ((auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin') || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
+        ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
         "$uid": {
           ".read": "auth != null && root.child('users').child(auth.uid).child('status').val() === 'active' && ((auth.token.email_verified === true && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin')) || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
           ".write": "auth != null && auth.token.email_verified === true && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin')"
@@ -109,6 +112,7 @@
       ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
       "$busId": {
         ".read": "auth != null && root.child('users').child(auth.uid).child('status').val() === 'active' && ((auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin') || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
+        ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
         "$dateKey": {
           "$uid": {
             ".read": "auth != null && root.child('users').child(auth.uid).child('status').val() === 'active' && ((auth.token.email_verified === true && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin')) || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
@@ -143,6 +147,7 @@
       ".read": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
       "$busId": {
         ".read": "auth != null && root.child('users').child(auth.uid).child('status').val() === 'active' && ((auth.token.email_verified === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('students').child(auth.uid).child('busId').val() === $busId)) || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
+        ".write": "auth != null && auth.token.email_verified === true && root.child('users').child(auth.uid).child('role').val() === 'admin'",
         "$dateKey": {
           ".write": "auth != null && !newData.exists() && root.child('users').child(auth.uid).child('status').val() === 'active' && ((auth.token.email_verified === true && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('students').child(auth.uid).child('busId').val() === $busId)) || (root.child('users').child(auth.uid).child('role').val() === 'driver' && (auth.token.email_verified === true || root.child('users').child(auth.uid).child('authType').val() === 'driver_id') && root.child('buses').child($busId).child('driverId').val() === auth.uid))",
           "$messageId": {

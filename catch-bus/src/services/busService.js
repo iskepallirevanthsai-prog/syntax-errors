@@ -1,4 +1,4 @@
-import { onValue, push, ref, update } from 'firebase/database';
+import { get, onValue, push, ref, update } from 'firebase/database';
 import { db } from '../config/firebase';
 import { BUS_STATUS } from '../utils/constants';
 
@@ -176,14 +176,29 @@ export async function reactivateBus(busId) {
 
 export async function deleteBus(bus) {
   const database = ensureDb();
+  if (!bus?.id) throw new Error('Bus ID is required.');
+
   const updates = {
     [`buses/${bus.id}`]: null,
     [`liveBuses/${bus.id}`]: null,
-    [`waitingStatus/${bus.id}`]: null,
   };
   if (bus.driverId) {
     updates[`drivers/${bus.driverId}/assignedBusId`] = null;
   }
+
+  // Delete waitingStatus leaf entries individually so deletion succeeds even if
+  // parent waitingStatus/$busId write rules haven't been republished yet.
+  try {
+    const waitingSnap = await get(ref(database, `waitingStatus/${bus.id}`));
+    if (waitingSnap.exists()) {
+      Object.keys(waitingSnap.val() || {}).forEach((uid) => {
+        updates[`waitingStatus/${bus.id}/${uid}`] = null;
+      });
+    }
+  } catch {
+    // Non-fatal: proceed with bus removal even if waitingStatus read is unavailable
+  }
+
   await update(ref(database), updates);
 }
 
