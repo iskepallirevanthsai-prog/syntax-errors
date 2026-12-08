@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
 import { isFirebaseConfigured } from '../config/firebase';
+import { subscribeSosAlerts } from '../services/safetyService';
 import { subscribeBuses } from '../services/busService';
 import { subscribeDrivers, subscribeUsers } from '../services/driverService';
 import { subscribeRoutes } from '../services/routeService';
@@ -50,8 +52,14 @@ export function useAdminData() {
   const [feeSettings, setFeeSettings] = useState(DEFAULT_FEE_SETTINGS);
   const [stopRequests, setStopRequests] = useState([]);
   const [feePayments, setFeePayments] = useState({});
+  const [sosAlerts, setSosAlerts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+
+  const seenStopIdsRef = useRef(new Set());
+  const stopsHydratedRef = useRef(false);
+  const seenSosIdsRef = useRef(new Set());
+  const sosHydratedRef = useRef(false);
 
   useEffect(() => {
     if (!isFirebaseConfigured) {
@@ -126,14 +134,55 @@ export function useAdminData() {
       subscribeFeeSettings(setFeeSettings, (err) => {
         console.warn('[Admin FeeSettings RTDB Notice]', err?.message || err);
       }),
-      subscribeAllStopRequests(setStopRequests, (err) => {
-        console.warn('[Admin StopRequests RTDB Notice]', err?.message || err);
-        setStopRequests([]);
-      }),
+      subscribeAllStopRequests(
+        (items) => {
+          setStopRequests(items);
+          const pending = items.filter((r) => r.status === STOP_REQUEST_STATUS.PENDING);
+          if (!stopsHydratedRef.current) {
+            pending.forEach((r) => seenStopIdsRef.current.add(r.uid));
+            stopsHydratedRef.current = true;
+            return;
+          }
+          pending.forEach((r) => {
+            if (seenStopIdsRef.current.has(r.uid)) return;
+            seenStopIdsRef.current.add(r.uid);
+            toast(`New Main-Road Stop: "${r.stopName}" (${r.studentName} • Bus ${r.busNumber || ''})`, {
+              icon: '📍',
+              duration: 6000,
+            });
+          });
+        },
+        (err) => {
+          console.warn('[Admin StopRequests RTDB Notice]', err?.message || err);
+          setStopRequests([]);
+        }
+      ),
       subscribeAllFeePayments(setFeePayments, (err) => {
         console.warn('[Admin FeePayments RTDB Notice]', err?.message || err);
         setFeePayments({});
       }),
+      subscribeSosAlerts(
+        (alerts) => {
+          setSosAlerts(alerts);
+          const openAlerts = alerts.filter((a) => a.status === 'OPEN');
+          if (!sosHydratedRef.current) {
+            openAlerts.forEach((a) => seenSosIdsRef.current.add(a.id));
+            sosHydratedRef.current = true;
+            return;
+          }
+          openAlerts.forEach((a) => {
+            if (seenSosIdsRef.current.has(a.id)) return;
+            seenSosIdsRef.current.add(a.id);
+            toast.error(`SOS Alert (${a.type}): ${a.reporterName} on Bus ${a.busNumber || '—'}`, {
+              duration: 7000,
+            });
+          });
+        },
+        (err) => {
+          console.warn('[Admin SOS RTDB Notice]', err?.message || err);
+          setSosAlerts([]);
+        }
+      ),
     ];
 
     return () => {
@@ -204,10 +253,11 @@ export function useAdminData() {
       pendingStopRequestsCount: stopRequests.filter(
         (r) => r.status === STOP_REQUEST_STATUS.PENDING
       ).length,
+      openSosCount: sosAlerts.filter((a) => a.status === 'OPEN').length,
       todayLabel: formatShortDate(0),
       tomorrowLabel: formatShortDate(1),
     };
-  }, [buses, liveBuses, drivers, students, trips, waitingStatus, dailyAttendance, stopRequests]);
+  }, [buses, liveBuses, drivers, students, trips, waitingStatus, dailyAttendance, stopRequests, sosAlerts]);
 
   const notifications = useMemo(() => {
     return [...globalNotifications, ...busNotifications].sort(
@@ -230,6 +280,7 @@ export function useAdminData() {
     feeSettings,
     stopRequests,
     feePayments,
+    sosAlerts,
     stats,
     loading,
     error,

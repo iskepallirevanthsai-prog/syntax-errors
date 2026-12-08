@@ -1,6 +1,6 @@
-import { onValue, ref, remove, serverTimestamp, set, update } from 'firebase/database';
+import { equalTo, get, onValue, orderByChild, push, query, ref, remove, serverTimestamp, set, update } from 'firebase/database';
 import { db } from '../config/firebase';
-import { STOP_REQUEST_STATUS, USER_STATUS } from '../utils/constants';
+import { NOTIFICATION_TYPE, ROLES, STOP_REQUEST_STATUS, USER_STATUS } from '../utils/constants';
 import {
   calculateDistanceKm,
   computeStopAnnualFee,
@@ -20,6 +20,42 @@ export function subscribeAllStopRequests(callback, onError) {
   const database = ensureDb();
   return onValue(
     ref(database, 'stopRequests'),
+    (snapshot) => {
+      const val = snapshot.val() || {};
+      const list = Object.entries(val).map(([uid, req]) => ({ uid, ...req }));
+      const rank = {
+        [STOP_REQUEST_STATUS.PENDING]: 0,
+        [STOP_REQUEST_STATUS.APPROVED]: 1,
+        [STOP_REQUEST_STATUS.REJECTED]: 2,
+      };
+      list.sort((a, b) => {
+        const ra = rank[a.status] ?? 9;
+        const rb = rank[b.status] ?? 9;
+        if (ra !== rb) return ra - rb;
+        return (b.createdAt || 0) - (a.createdAt || 0);
+      });
+      callback(list);
+    },
+    onError
+  );
+}
+
+/**
+ * Subscribe to stop requests targeting a specific bus (for Driver Portal review & alerts).
+ */
+export function subscribeBusStopRequests(busId, callback, onError) {
+  const database = ensureDb();
+  if (!busId) {
+    callback([]);
+    return () => {};
+  }
+  const busQuery = query(
+    ref(database, 'stopRequests'),
+    orderByChild('busId'),
+    equalTo(busId)
+  );
+  return onValue(
+    busQuery,
     (snapshot) => {
       const val = snapshot.val() || {};
       const list = Object.entries(val).map(([uid, req]) => ({ uid, ...req }));
@@ -187,8 +223,9 @@ export async function approveCustomStopRequest({
   route,
   studentRecord = null,
   collegeSettings,
-  feeSettings,
+  feeSettings = null,
   adminUid,
+  reviewerRole = ROLES.ADMIN,
   insertIndex = null,
   customStopName = '',
   customFee = null,
@@ -208,6 +245,16 @@ export async function approveCustomStopRequest({
     throw new Error('Stop name cannot be empty.');
   }
 
+  let resolvedFeeSettings = feeSettings;
+  if (!resolvedFeeSettings) {
+    try {
+      const feeSnap = await get(ref(database, 'settings/fees'));
+      if (feeSnap.exists()) resolvedFeeSettings = feeSnap.val();
+    } catch {
+      resolvedFeeSettings = null;
+    }
+  }
+
   const existingStops = (route.orderedStops || []).map((s) => ({ ...s }));
   const newStopId = slugifyId('stop', finalStopName);
   const computedFee =
@@ -216,7 +263,7 @@ export async function approveCustomStopRequest({
       : computeStopAnnualFee(
           { latitude: request.latitude, longitude: request.longitude },
           collegeSettings,
-          feeSettings
+          resolvedFeeSettings
         );
 
   const newStopObj = {
@@ -263,51 +310,83 @@ export async function approveCustomStopRequest({
     };
   });
 
-  const existingPaid = Math.max(0, Number(studentRecord?.paidAmount || 0));
+  const isDriverReviewer = reviewerRole === ROLES.DRIVER;
   const studentFinalFee =
     adjustedAnnualFee !== null &&
     adjustedAnnualFee !== '' &&
     Number.isFinite(Number(adjustedAnnualFee))
       ? Math.max(0, Number(adjustedAnnualFee))
       : computedFee;
-  const creditAmount = Math.max(0, existingPaid - studentFinalFee);
-  const nextFeeStatus =
-    studentFinalFee > 0 && existingPaid >= studentFinalFee
-      ? 'paid'
-      : existingPaid > 0
-      ? 'partial'
-      : 'pending';
 
   const updates = {
     [`routes/${route.id}/stops`]: stopsMap,
     [`students/${request.studentId}/busId`]: request.busId,
     [`students/${request.studentId}/stopId`]: newStopId,
     [`students/${request.studentId}/annualFee`]: studentFinalFee,
-    [`students/${request.studentId}/creditAmount`]: creditAmount > 0 ? creditAmount : null,
     [`students/${request.studentId}/feeAdjustmentNote`]: feeAdjustmentNote || null,
     [`students/${request.studentId}/stopAssignedAt`]: Date.now(),
-    [`students/${request.studentId}/feeStatus`]: nextFeeStatus,
-    [`students/${request.studentId}/status`]: USER_STATUS.ACTIVE,
-    [`users/${request.studentId}/status`]: USER_STATUS.ACTIVE,
     [`stopRequests/${request.uid}/status`]: STOP_REQUEST_STATUS.APPROVED,
     [`stopRequests/${request.uid}/stopName`]: finalStopName,
     [`stopRequests/${request.uid}/approvedStopId`]: newStopId,
     [`stopRequests/${request.uid}/approvedAnnualFee`]: studentFinalFee,
     [`stopRequests/${request.uid}/reviewedBy`]: adminUid || null,
+    [`stopRequests/${request.uid}/reviewedByRole`]: isDriverReviewer ? ROLES.DRIVER : ROLES.ADMIN,
     [`stopRequests/${request.uid}/reviewedAt`]: serverTimestamp(),
   };
 
+  if (!isDriverReviewer) {
+    const existingPaid = Math.max(0, Number(studentRecord?.paidAmount || 0));
+    const creditAmount = Math.max(0, existingPaid - studentFinalFee);
+    const nextFeeStatus =
+      studentFinalFee > 0 && existingPaid >= studentFinalFee
+        ? 'paid'
+        : existingPaid > 0
+        ? 'partial'
+        : 'pending';
+    updates[`students/${request.studentId}/creditAmount`] = creditAmount > 0 ? creditAmount : null;
+    updates[`students/${request.studentId}/feeStatus`] = nextFeeStatus;
+    updates[`students/${request.studentId}/status`] = USER_STATUS.ACTIVE;
+    updates[`users/${request.studentId}/status`] = USER_STATUS.ACTIVE;
+  }
+
   await update(ref(database), updates);
+
+  // Notify bus riders & admin about the newly accepted stop
+  if (request.busId && adminUid) {
+    const notifRef = push(ref(database, `notifications/buses/${request.busId}`));
+    const insertedStop = timedStops.find((s) => s.id === newStopId);
+    await set(notifRef, {
+      senderId: adminUid,
+      senderRole: isDriverReviewer ? ROLES.DRIVER : ROLES.ADMIN,
+      title: `New Main-Road Stop Added: ${finalStopName}`,
+      message: `${isDriverReviewer ? 'Bus Driver' : 'Administrator'} accepted ${
+        request.studentName || 'Commuter'
+      }'s boarding stop (${finalStopName}${
+        insertedStop?.scheduledTime ? ` at ${insertedStop.scheduledTime}` : ''
+      }) on ${route.name}.`,
+      type: NOTIFICATION_TYPE.GENERAL,
+      stopId: newStopId,
+      timestamp: serverTimestamp(),
+    }).catch(() => {});
+  }
+
   return { stopId: newStopId, annualFee: studentFinalFee };
 }
 
-export async function rejectCustomStopRequest({ requestUid, adminUid, reason = '' }) {
+export async function rejectCustomStopRequest({
+  requestUid,
+  adminUid,
+  reviewerRole = ROLES.ADMIN,
+  reason = '',
+}) {
   const database = ensureDb();
   if (!requestUid) throw new Error('Request ID is required.');
   await update(ref(database), {
     [`stopRequests/${requestUid}/status`]: STOP_REQUEST_STATUS.REJECTED,
     [`stopRequests/${requestUid}/rejectionReason`]: String(reason || '').trim() || null,
     [`stopRequests/${requestUid}/reviewedBy`]: adminUid || null,
+    [`stopRequests/${requestUid}/reviewedByRole`]:
+      reviewerRole === ROLES.DRIVER ? ROLES.DRIVER : ROLES.ADMIN,
     [`stopRequests/${requestUid}/reviewedAt`]: serverTimestamp(),
   });
 }

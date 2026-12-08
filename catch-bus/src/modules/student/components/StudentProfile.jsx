@@ -13,8 +13,10 @@ import {
   Mail,
   MapPin,
   Printer,
+  QrCode,
   Receipt,
   RefreshCw,
+  Share2,
   ShieldCheck,
   Trash2,
   User,
@@ -39,6 +41,8 @@ export default function StudentProfile({
   collegeName = 'Main College Campus',
   onPayFee,
   onViewReceipt,
+  onOpenQrPass,
+  onOpenParentLink,
   onChangeSelection,
   onRequestCustomStop,
   onClearSelection,
@@ -219,6 +223,26 @@ export default function StudentProfile({
               <RefreshCw className="h-4 w-4" />
               Change Bus &amp; Stop
             </Button>
+            {onOpenQrPass && (
+              <Button
+                variant="secondary"
+                onClick={onOpenQrPass}
+                className="flex-1 border-emerald-200 text-[#16A34A] hover:bg-emerald-50"
+              >
+                <QrCode className="h-4 w-4" />
+                Digital QR Pass
+              </Button>
+            )}
+            {onOpenParentLink && (
+              <Button
+                variant="secondary"
+                onClick={onOpenParentLink}
+                className="flex-1 border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+              >
+                <Share2 className="h-4 w-4" />
+                Parent Live Link
+              </Button>
+            )}
             {onRequestCustomStop && (
               <Button
                 variant="secondary"
@@ -226,7 +250,7 @@ export default function StudentProfile({
                 className="flex-1 border-blue-200 text-[#2563EB] hover:bg-blue-50"
               >
                 <Compass className="h-4 w-4" />
-                Request Custom Stop
+                Add Main-Road Stop
               </Button>
             )}
             {onClearSelection && (

@@ -414,10 +414,10 @@ export default function BusSelection({
           </div>
           <p className="mt-1.5 text-[11px] opacity-90">
             {stopRequest.status === STOP_REQUEST_STATUS.PENDING
-              ? 'Waiting for Admin approval. Once accepted, your stop is added to the route and your bus pass updates automatically.'
+              ? 'Notified Bus Driver & Admin — waiting for Driver or Admin acceptance. Once accepted, your main-road stop is added to the route automatically.'
               : stopRequest.status === STOP_REQUEST_STATUS.REJECTED
-              ? `Reason: ${stopRequest.rejectionReason || 'Declined by Administrator.'} You can choose an existing stop or submit a different spot below.`
-              : 'Approved and added to your bus route!'}
+              ? `Reason: ${stopRequest.rejectionReason || 'Declined by Driver / Administrator.'} You can choose an existing stop or submit a different main-road spot below.`
+              : `Approved by ${stopRequest.reviewedByRole === 'driver' ? 'Bus Driver' : 'Administrator'} and added to your bus route!`}
           </p>
         </div>
       )}

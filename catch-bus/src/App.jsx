@@ -14,6 +14,7 @@ import { ROLES } from './utils/constants';
 const AdminDashboard = lazy(() => import('./modules/admin/AdminDashboard'));
 const DriverDashboard = lazy(() => import('./modules/driver/DriverDashboard'));
 const StudentDashboard = lazy(() => import('./modules/student/StudentDashboard'));
+const ParentTrackPage = lazy(() => import('./modules/student/ParentTrackPage'));
 
 function RoleHomeRedirect() {
   const { user, isVerifiedForAccess, profile, loading } = useAuth();
@@ -57,6 +58,7 @@ export default function App() {
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />
             <Route path="/verify-email" element={<VerifyEmailPage />} />
             <Route path="/unauthorized" element={<UnauthorizedPage />} />
+            <Route path="/track/:shareToken" element={<ParentTrackPage />} />
 
             <Route
               path="/admin/*"

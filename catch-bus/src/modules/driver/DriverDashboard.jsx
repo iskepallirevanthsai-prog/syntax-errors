@@ -16,9 +16,11 @@ import {
   Navigation,
   PauseCircle,
   Play,
+  QrCode,
   Radio,
   Repeat,
   Send,
+  ShieldAlert,
   ShieldCheck,
   Square,
   Trash2,
@@ -38,6 +40,18 @@ import {
 import { useAuth } from '../../hooks/useAuth';
 import { useRoadRoute } from '../../hooks/useRoadRoute';
 import { normalizeRouteIds } from '../../services/busService';
+import DriverQrScannerModal from './components/DriverQrScannerModal';
+import {
+  subscribeBusBoardingLogs,
+  subscribeSosAlerts,
+  syncActiveBusParentShares,
+  triggerSosAlert,
+} from '../../services/safetyService';
+import {
+  approveCustomStopRequest,
+  rejectCustomStopRequest,
+  subscribeBusStopRequests,
+} from '../../services/stopRequestService';
 import {
   cleanupDailyBusNotifications,
   clearLiveBusTelemetry,
@@ -68,6 +82,8 @@ import {
 import {
   DEFAULT_COLLEGE_SETTINGS,
   NOTIFICATION_TYPE,
+  ROLES,
+  STOP_REQUEST_STATUS,
   TRACKING_MODE,
   TRIP_STATUS,
   WAITING_STATUS,
@@ -80,7 +96,10 @@ import {
   getLiveFreshness,
   getLocalDateKey,
 } from '../../utils/formatters';
-import { getGoogleMapsDirectionsUrl } from '../../utils/googleMaps';
+import {
+  getGoogleMapsDirectionsUrl,
+  getGoogleMapsPinUrl,
+} from '../../utils/googleMaps';
 
 const DRIVER_TABS = [
   { id: 'trip', label: 'Trip', icon: Radio },
@@ -111,6 +130,12 @@ export default function DriverDashboard() {
   const [todayAttendanceMap, setTodayAttendanceMap] = useState({});
   const [tomorrowAttendanceMap, setTomorrowAttendanceMap] = useState({});
   const [busAlerts, setBusAlerts] = useState([]);
+  const [busStopRequests, setBusStopRequests] = useState([]);
+  const [boardingLogs, setBoardingLogs] = useState({});
+  const [sosAlerts, setSosAlerts] = useState([]);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [reviewingStopId, setReviewingStopId] = useState('');
+  const [triggeringSos, setTriggeringSos] = useState(false);
   const [college, setCollege] = useState(DEFAULT_COLLEGE_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [permError, setPermError] = useState('');
@@ -137,6 +162,11 @@ export default function DriverDashboard() {
   const notifiedProximityRef = useRef(new Set());
   const notifiedHoldRef = useRef(new Set());
   const notifiedNextStopRef = useRef('');
+  const seenStopReqIdsRef = useRef(new Set());
+  const stopReqHydratedRef = useRef(false);
+  const seenSosIdsRef = useRef(new Set());
+  const sosHydratedRef = useRef(false);
+  const lastShareSyncRef = useRef(0);
 
   // 1-second tick for active hold countdowns
   useEffect(() => {
@@ -210,12 +240,72 @@ export default function DriverDashboard() {
       subscribeBusDailyAttendance(assignedBusId, todayKey, setTodayAttendanceMap, handleErr),
       subscribeBusDailyAttendance(assignedBusId, tomorrowKey, setTomorrowAttendanceMap, handleErr),
       subscribeBusFeed(assignedBusId, setBusAlerts, handleErr),
+      subscribeBusBoardingLogs(assignedBusId, todayKey, setBoardingLogs, () => {}),
+      subscribeBusStopRequests(
+        assignedBusId,
+        (items) => {
+          setBusStopRequests(items);
+          const pending = items.filter((r) => r.status === STOP_REQUEST_STATUS.PENDING);
+          if (!stopReqHydratedRef.current) {
+            pending.forEach((r) => seenStopReqIdsRef.current.add(r.uid));
+            stopReqHydratedRef.current = true;
+            return;
+          }
+          pending.forEach((r) => {
+            if (seenStopReqIdsRef.current.has(r.uid)) return;
+            seenStopReqIdsRef.current.add(r.uid);
+            toast(`New Stop Request: ${r.stopName} (${r.studentName})`, {
+              icon: '📍',
+              duration: 6000,
+            });
+            showDriverSystemNotification({
+              title: `New Stop Request: ${r.stopName}`,
+              body: `${r.studentName} (${r.rollNumber}) requested to add "${r.stopName}" on your bus route.`,
+              tag: `stop-req-${r.uid}`,
+            });
+          });
+        },
+        () => {}
+      ),
+      subscribeSosAlerts(
+        (allSos) => {
+          const relevant = allSos.filter(
+            (s) => s.status === 'OPEN' && (!s.busId || s.busId === assignedBusId)
+          );
+          setSosAlerts(relevant);
+          if (!sosHydratedRef.current) {
+            relevant.forEach((s) => seenSosIdsRef.current.add(s.id));
+            sosHydratedRef.current = true;
+            return;
+          }
+          relevant.forEach((s) => {
+            if (seenSosIdsRef.current.has(s.id)) return;
+            seenSosIdsRef.current.add(s.id);
+            toast.error(`SOS Alert: ${s.reporterName} — ${s.message}`, { duration: 7000 });
+            showDriverSystemNotification({
+              title: `SOS Alert (${s.reporterName})`,
+              body: s.message,
+              tag: `sos-${s.id}`,
+            });
+          });
+        },
+        () => {}
+      ),
     ];
 
     return () => {
       unsubs.forEach((u) => typeof u === 'function' && u());
     };
   }, [assignedBusId, todayKey, tomorrowKey]);
+
+  // Throttled live sync to active Parent Live-Track share links
+  useEffect(() => {
+    if (!assignedBusId || !liveBus) return;
+    const nowTs = Date.now();
+    if (nowTs - lastShareSyncRef.current < 8000) return;
+    lastShareSyncRef.current = nowTs;
+    syncActiveBusParentShares({ busId: assignedBusId, liveBus });
+  }, [assignedBusId, liveBus]);
 
   // 3. Subscribe to bus's assigned route
   useEffect(() => {
@@ -999,6 +1089,93 @@ export default function DriverDashboard() {
     }
   };
 
+  const pendingStopRequests = useMemo(
+    () => busStopRequests.filter((r) => r.status === STOP_REQUEST_STATUS.PENDING),
+    [busStopRequests]
+  );
+
+  const boardedCount = useMemo(
+    () => Object.values(boardingLogs || {}).filter((l) => l.status === 'BOARDED').length,
+    [boardingLogs]
+  );
+
+  const handleAcceptStopRequest = async (req) => {
+    if (!route?.id || !user?.uid) {
+      toast.error('Active route must be loaded before accepting a stop.');
+      return;
+    }
+    setReviewingStopId(req.uid);
+    try {
+      await approveCustomStopRequest({
+        request: req,
+        route,
+        collegeSettings: college,
+        adminUid: user.uid,
+        reviewerRole: ROLES.DRIVER,
+      });
+      toast.success(
+        `Accepted "${req.stopName}"! Added to ${route.name} and notified Admin & ${req.studentName}.`
+      );
+    } catch (err) {
+      toast.error(err?.message || 'Unable to accept stop request.');
+    } finally {
+      setReviewingStopId('');
+    }
+  };
+
+  const handleDeclineStopRequest = async (req) => {
+    if (!user?.uid) return;
+    const reason = window.prompt(
+      `Optional reason for declining "${req.stopName}":`,
+      'Main road location is outside safe route turn'
+    );
+    if (reason === null) return;
+    setReviewingStopId(req.uid);
+    try {
+      await rejectCustomStopRequest({
+        requestUid: req.uid,
+        adminUid: user.uid,
+        reviewerRole: ROLES.DRIVER,
+        reason,
+      });
+      toast.success(`Declined stop request "${req.stopName}".`);
+    } catch (err) {
+      toast.error(err?.message || 'Unable to decline stop request.');
+    } finally {
+      setReviewingStopId('');
+    }
+  };
+
+  const handleDriverSos = async () => {
+    if (!user?.uid || !bus) return;
+    if (
+      !window.confirm(
+        `Send emergency SOS / Breakdown alert for Bus ${bus.busNumber} to Admin & Commuters?`
+      )
+    ) {
+      return;
+    }
+    setTriggeringSos(true);
+    try {
+      await triggerSosAlert({
+        reporterId: user.uid,
+        reporterName: driverRecord?.name || profile?.name || 'Driver',
+        reporterRole: ROLES.DRIVER,
+        busId: assignedBusId,
+        busNumber: bus.busNumber,
+        stopName: nextStopInfo?.stop?.name || '',
+        latitude: liveBus?.latitude,
+        longitude: liveBus?.longitude,
+        type: 'BREAKDOWN',
+      });
+      toast.success('Emergency Breakdown / SOS sent to Admin & Bus Commuters!');
+    } catch (err) {
+      toast.error(err?.message || 'Unable to send SOS alert.');
+    } finally {
+      setTriggeringSos(false);
+    }
+  };
+
   const handleClearLivePin = async () => {
     if (!assignedBusId) return;
     try {
@@ -1088,6 +1265,34 @@ export default function DriverDashboard() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {assignedBusId && bus && (
+              <>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setQrModalOpen(true)}
+                  title="Scan Student QR Pass"
+                >
+                  <QrCode className="h-3.5 w-3.5 text-[#16A34A]" />
+                  <span className="hidden sm:inline">Scan QR</span>
+                  {boardedCount > 0 && (
+                    <span className="rounded-full bg-emerald-100 px-1.5 text-[10px] font-bold text-[#16A34A]">
+                      {boardedCount}
+                    </span>
+                  )}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  loading={triggeringSos}
+                  onClick={handleDriverSos}
+                  title="Send Breakdown / SOS Alert"
+                >
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">SOS</span>
+                </Button>
+              </>
+            )}
             <StatusIndicator
               status={activeTrip?.status || liveBus?.status || TRIP_STATUS.NOT_STARTED}
             />
@@ -1122,9 +1327,10 @@ export default function DriverDashboard() {
                 >
                   <Icon className="h-3.5 w-3.5" />
                   <span>{tab.label}</span>
-                  {tab.id === 'stops' && activeHoldRequests.length > 0 && (
+                  {tab.id === 'stops' &&
+                    (activeHoldRequests.length > 0 || pendingStopRequests.length > 0) && (
                     <span className="ml-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#DC2626] px-1 text-[10px] font-bold text-white">
-                      {activeHoldRequests.length}
+                      {activeHoldRequests.length + pendingStopRequests.length}
                     </span>
                   )}
                 </button>
@@ -1166,6 +1372,93 @@ export default function DriverDashboard() {
           </Card>
         ) : (
           <>
+            {/* Incoming Main-Road Stop Requests (Notified to Driver for Immediate Acceptance) */}
+            {pendingStopRequests.length > 0 && (
+              <div className="space-y-2.5">
+                {pendingStopRequests.map((req) => (
+                  <div
+                    key={req.uid}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-300 bg-emerald-50/90 px-4 py-3 text-xs text-emerald-950"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="flex items-center gap-1.5 font-bold text-[#0F172A]">
+                        <MapPin className="h-4 w-4 shrink-0 text-[#16A34A]" />
+                        New Main-Road Stop Request: &ldquo;{req.stopName}&rdquo;
+                      </p>
+                      <p className="text-[11px] text-slate-700">
+                        From <strong>{req.studentName}</strong> ({req.rollNumber})
+                        {req.note ? ` • Note: ${req.note}` : ''}
+                      </p>
+                      <p className="font-mono text-[10px] text-slate-500">
+                        {Number(req.latitude).toFixed(5)}, {Number(req.longitude).toFixed(5)}
+                        {' • '}
+                        <a
+                          href={getGoogleMapsPinUrl(req.latitude, req.longitude)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="font-sans font-semibold text-[#2563EB] underline"
+                        >
+                          View on Map
+                        </a>
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="success"
+                        loading={reviewingStopId === req.uid}
+                        onClick={() => handleAcceptStopRequest(req)}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Accept &amp; Add Stop
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={reviewingStopId === req.uid}
+                        onClick={() => handleDeclineStopRequest(req)}
+                      >
+                        Decline
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Incoming Open SOS Alerts for this Bus */}
+            {sosAlerts.length > 0 && (
+              <div className="space-y-2">
+                {sosAlerts.map((sos) => (
+                  <div
+                    key={sos.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-xs text-red-950"
+                  >
+                    <div className="flex items-start gap-2">
+                      <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" />
+                      <div>
+                        <p className="font-bold">
+                          SOS ({sos.type}) — {sos.reporterName}
+                          {sos.stopName ? ` @ ${sos.stopName}` : ''}
+                        </p>
+                        <p className="text-[11px]">{sos.message}</p>
+                      </div>
+                    </div>
+                    {sos.latitude && sos.longitude && (
+                      <a
+                        href={getGoogleMapsPinUrl(sos.latitude, sos.longitude)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-lg border border-red-300 bg-white px-2.5 py-1 text-[11px] font-bold text-[#DC2626] hover:bg-red-50"
+                      >
+                        Open SOS GPS
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
             {/* Live Hold / 500m Proximity Banners (always visible at top on active alerts) */}
             {(isHolding || (approachingStopInfo && approachingStopInfo.distanceKm <= 0.5)) && (
               <div className="space-y-2.5">
@@ -2025,9 +2318,10 @@ export default function DriverDashboard() {
                     }`}
                   >
                     <Icon className="h-4 w-4" />
-                    {tab.id === 'stops' && activeHoldRequests.length > 0 && (
+                    {tab.id === 'stops' &&
+                      (activeHoldRequests.length > 0 || pendingStopRequests.length > 0) && (
                       <span className="absolute -top-1.5 -right-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#DC2626] px-1 text-[9px] font-bold text-white shadow-xs">
-                        {activeHoldRequests.length}
+                        {activeHoldRequests.length + pendingStopRequests.length}
                       </span>
                     )}
                   </span>
@@ -2041,6 +2335,13 @@ export default function DriverDashboard() {
           </div>
         </nav>
       )}
+      <DriverQrScannerModal
+        isOpen={qrModalOpen}
+        onClose={() => setQrModalOpen(false)}
+        bus={bus}
+        driverUid={user?.uid}
+        boardingLogs={boardingLogs}
+      />
     </div>
   );
 }

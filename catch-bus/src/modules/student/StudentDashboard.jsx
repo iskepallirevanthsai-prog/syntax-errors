@@ -1,20 +1,26 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
   AlertCircle,
   Bell,
   Bus,
+  CheckCircle2,
+  Compass,
   Home,
   LogOut,
   Map as MapIcon,
   MessageSquare,
+  QrCode,
+  Share2,
   ShieldAlert,
   User,
 } from 'lucide-react';
 import { BusChatBox, Button, Card, Skeleton, StatusIndicator } from '../../components/shared';
 import { useAuth } from '../../hooks/useAuth';
+import { subscribeMyBoardingLog } from '../../services/safetyService';
 import { cancelMyStopRequest } from '../../services/stopRequestService';
 import { STOP_REQUEST_STATUS } from '../../utils/constants';
+import { getLocalDateKey } from '../../utils/formatters';
 import { useStudentBus } from './hooks/useStudentBus';
 import { useStudentGps } from './hooks/useStudentGps';
 import { useLiveBus } from './hooks/useLiveBus';
@@ -28,6 +34,8 @@ import WaitingStatus from './components/WaitingStatus';
 import NotificationCenter from './components/NotificationCenter';
 import StudentProfile from './components/StudentProfile';
 import FeePaymentModal from './components/FeePaymentModal';
+import SafetyPassModal from './components/SafetyPassModal';
+import MainRoadStopModal from './components/MainRoadStopModal';
 
 const NAV_TABS = [
   { id: 'home', label: 'Home', icon: Home },
@@ -44,6 +52,9 @@ export default function StudentDashboard() {
   const [selectionInitialMethod, setSelectionInitialMethod] = useState('location_first');
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState(null);
+  const [safetyModalTab, setSafetyModalTab] = useState(null); // null | 'qr' | 'parent' | 'sos'
+  const [mainRoadStopOpen, setMainRoadStopOpen] = useState(false);
+  const [boardingLog, setBoardingLog] = useState(null);
 
   const {
     studentRecord,
@@ -69,6 +80,22 @@ export default function StudentDashboard() {
     route: assignedRoute,
     assignedStop,
   });
+
+  const todayKey = getLocalDateKey(0);
+  useEffect(() => {
+    if (!assignedBus?.id || !user?.uid) {
+      setBoardingLog(null);
+      return;
+    }
+    const unsub = subscribeMyBoardingLog(
+      assignedBus.id,
+      todayKey,
+      user.uid,
+      setBoardingLog,
+      () => setBoardingLog(null)
+    );
+    return () => unsub();
+  }, [assignedBus?.id, todayKey, user?.uid]);
 
   const {
     notifications,
@@ -237,6 +264,26 @@ export default function StudentDashboard() {
           <div className="flex items-center gap-2">
             <button
               type="button"
+              onClick={() => setSafetyModalTab('qr')}
+              className="glass-icon-3d-green inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold"
+              aria-label="Digital QR Pass"
+              title="Digital Boarding QR Pass"
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">QR Pass</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSafetyModalTab('sos')}
+              className="glass-icon-3d-red inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-bold"
+              aria-label="SOS Emergency"
+              title="SOS Emergency Alert"
+            >
+              <ShieldAlert className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">SOS</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveTab('chat')}
               className="glass-icon-3d-blue inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold"
               aria-label="Bus Chat"
@@ -283,7 +330,7 @@ export default function StudentDashboard() {
               <span>
                 Custom stop <strong>{stopRequest.stopName}</strong> (Bus {stopRequest.busNumber})
                 {stopRequest.status === STOP_REQUEST_STATUS.PENDING
-                  ? ' is awaiting Admin route approval.'
+                  ? ' is awaiting Bus Driver or Admin acceptance.'
                   : ` was declined${stopRequest.rejectionReason ? `: ${stopRequest.rejectionReason}` : '.'}`}
               </span>
             </div>
@@ -299,6 +346,62 @@ export default function StudentDashboard() {
 
         {activeTab === 'home' && (
           <div className="space-y-5">
+            {/* Quick Safety, QR Pass, Parent Live Link & Main-Road Stop Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white/90 px-3.5 py-2.5 shadow-xs">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {boardingLog?.status === 'BOARDED' ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-[#16A34A]">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Boarded Today ✓
+                  </span>
+                ) : boardingLog?.status === 'DROPPED' ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2.5 py-1 text-[11px] font-bold text-[#2563EB]">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Dropped Today ✓
+                  </span>
+                ) : (
+                  <span className="text-[11px] font-medium text-slate-500">
+                    Digital Boarding Pass &amp; Main-Road Stop Request
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setSafetyModalTab('qr')}
+                >
+                  <QrCode className="h-3.5 w-3.5 text-[#16A34A]" />
+                  QR Pass
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setSafetyModalTab('parent')}
+                >
+                  <Share2 className="h-3.5 w-3.5 text-[#2563EB]" />
+                  Parent Link
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setMainRoadStopOpen(true)}
+                >
+                  <Compass className="h-3.5 w-3.5 text-[#2563EB]" />
+                  Add Main-Road Stop
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={() => setSafetyModalTab('sos')}
+                >
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  SOS
+                </Button>
+              </div>
+            </div>
+
             <BusDetails
               bus={assignedBus}
               route={assignedRoute}
@@ -452,19 +555,46 @@ export default function StudentDashboard() {
               setSelectedReceipt(rcp);
               setPaymentModalOpen(true);
             }}
+            onOpenQrPass={() => setSafetyModalTab('qr')}
+            onOpenParentLink={() => setSafetyModalTab('parent')}
             onChangeSelection={() => {
               setSelectionInitialMethod('location_first');
               setIsChangingSelection(true);
             }}
-            onRequestCustomStop={() => {
-              setSelectionInitialMethod('custom_stop');
-              setIsChangingSelection(true);
-            }}
+            onRequestCustomStop={() => setMainRoadStopOpen(true)}
             onClearSelection={handleClearBusSelection}
             onLogout={logout}
           />
         )}
       </main>
+
+      <SafetyPassModal
+        isOpen={Boolean(safetyModalTab)}
+        onClose={() => setSafetyModalTab(null)}
+        initialTab={safetyModalTab || 'qr'}
+        uid={user?.uid}
+        studentRecord={studentRecord}
+        profile={profile}
+        bus={assignedBus}
+        route={assignedRoute}
+        stop={assignedStop}
+        liveBus={liveBus}
+        boardingLog={boardingLog}
+        studentCoords={studentGps?.myCoords || null}
+      />
+
+      <MainRoadStopModal
+        isOpen={mainRoadStopOpen}
+        onClose={() => setMainRoadStopOpen(false)}
+        uid={user?.uid}
+        studentRecord={studentRecord}
+        profile={profile}
+        assignedBus={assignedBus}
+        buses={buses}
+        routes={routes}
+        college={college}
+        studentCoords={studentGps?.myCoords || null}
+      />
 
       <FeePaymentModal
         isOpen={paymentModalOpen}
